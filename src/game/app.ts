@@ -33,6 +33,12 @@ export class App {
     (window as any).__app = this;
   }
 
+  /** in-page error message (alert() is not available everywhere) */
+  private notice(title: string, text: string) {
+    const body = h('div', { cls: 'mb', style: 'text-align:center;font-weight:600', text });
+    const o = this.modal(title, '#ff5a7a', body, [btn('OK', () => o.remove(), 'ghost')]);
+  }
+
   async boot() {
     const load = h('div', { cls: 'loading' });
     const barI = h('i');
@@ -129,7 +135,7 @@ export class App {
           try {
             this.loadFromData(await loadGame(s.slot));
           } catch (e) {
-            alert('Could not load: ' + (e as Error).message);
+            this.notice('Could not load', (e as Error).message);
           }
         }, 'green big', 'play');
         b.title = `${s.date} · ${formatNum(s.guests)} guests`;
@@ -213,13 +219,13 @@ export class App {
           try {
             this.loadFromData(await loadGame(s.slot));
           } catch (e) {
-            alert('Could not load: ' + (e as Error).message);
+            this.notice('Could not load', (e as Error).message);
           }
         });
         list.append(li);
       }
     });
-    const file = h('input', { type: 'file', accept: '.themesim', style: 'display:none' }) as HTMLInputElement;
+    const file = h('input', { type: 'file', accept: '.themesim,.json', style: 'display:none' }) as HTMLInputElement;
     file.addEventListener('change', async () => {
       const f = file.files?.[0];
       if (!f) return;
@@ -228,7 +234,7 @@ export class App {
         o.remove();
         this.loadFromData(data);
       } catch (e) {
-        alert('Import failed: ' + (e as Error).message);
+        this.notice('Import failed', (e as Error).message);
       }
     });
     const o = this.modal('Load Game', '#5a6684', body, [btn('Back', () => o.remove(), 'ghost'), btn('Import file', () => file.click(), 'small', 'folder'), file]);
@@ -297,7 +303,7 @@ export class App {
       this.session?.ui.toasts.show(`Welcome back to ${sim.park.name}!`, 'good', 'heart');
     } catch (e) {
       console.error(e);
-      alert('This save could not be loaded: ' + (e as Error).message);
+      this.notice('This save could not be loaded', (e as Error).message);
     }
   }
 }

@@ -1219,7 +1219,7 @@ export function openGameMenu(ui: GameUI) {
         }
       });
       b.append(loadSec);
-      const file = h('input', { type: 'file', accept: '.themesim,application/gzip,application/json', style: 'display:none' }) as HTMLInputElement;
+      const file = h('input', { type: 'file', accept: '.themesim,.json,application/gzip,application/json', style: 'display:none' }) as HTMLInputElement;
       file.addEventListener('change', async () => {
         const f = file.files?.[0];
         if (!f) return;
@@ -1230,7 +1230,10 @@ export function openGameMenu(ui: GameUI) {
           ui.toasts.show('Import failed: ' + (e as Error).message, 'bad');
         }
       });
-      b.append(h('div', { cls: 'sec' }, h('h4', {}, ic('folder', 16), 'Files'), h('div', { cls: 'row' }, btn('Export save file', () => exportSave(sim.serialize(), sim.park.name), 'ghost small', 'save'), btn('Import save file', () => file.click(), 'ghost small', 'folder'), file)));
+      b.append(h('div', { cls: 'sec' }, h('h4', {}, ic('folder', 16), 'Files'), h('div', { cls: 'row' }, btn('Export save file', async () => {
+        const r = await exportSave(sim.serialize(), sim.park.name);
+        if (r === 'unavailable') ui.toasts.show('Saving files isn\'t available in this view. Your saves are still kept in this browser.', 'bad');
+      }, 'ghost small', 'save'), btn('Import save file', () => file.click(), 'ghost small', 'folder'), file)));
       b.append(h('div', { cls: 'row' }, btn('Help', () => openHelp(ui), 'ghost small', 'info'), btn('Quit to main menu', () => ui.confirm('Quit to the main menu?', 'Unsaved progress since the last autosave will be lost.', () => ui.session.onExit?.()), 'red small', 'home')));
     },
   });

@@ -91,15 +91,34 @@ export async function deleteSave(slot: string) {
   });
 }
 
-export async function exportSave(data: any, filename: string) {
-  const blob = await gzip(JSON.stringify(data));
+/**
+ * Export a save as a file. Inside the Claude artifact viewer this goes through the
+ * `downloads` capability (plain JSON); elsewhere it falls back to a normal download.
+ * Resolves 'saved', 'declined' or 'unavailable'.
+ */
+export async function exportSave(data: any, filename: string): Promise<'saved' | 'declined' | 'unavailable'> {
+  const clean = filename.replace(/[^\w\- ]+/g, '').trim() || 'My Park';
+  const json = JSON.stringify(data);
+  const claude = (window as any).claude;
+  if (claude?.use) {
+    const dl = await claude.use('downloads').catch(() => null);
+    if (!dl) return 'unavailable';
+    try {
+      await dl.save({ filename: clean + '.json', data: json });
+      return 'saved';
+    } catch (e: any) {
+      return e?.code === 'declined' ? 'declined' : 'unavailable';
+    }
+  }
+  const blob = await gzip(json);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = filename.replace(/[^\w\- ]+/g, '').trim() + '.themesim';
+  a.download = clean + '.themesim';
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  return 'saved';
 }
 
 export async function importSave(file: File): Promise<any> {
