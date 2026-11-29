@@ -60,6 +60,8 @@ export class Graphics {
   reflectionHidden: THREE.Object3D[] = [];
   water: { renderReflection(r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.PerspectiveCamera): void; updateSkyCube(r: THREE.WebGLRenderer, s: THREE.Scene): void; setPlanarReflections(on: boolean, w: number, h: number): void } | null = null;
   lightning = 0;
+  /** returns false when no water is visible, so the reflection pass can be skipped */
+  reflectionNeeded: () => boolean = () => true;
   tune = { exposure: 1, sun: 1, env: 1, sky: 1, hemi: 1, fog: 1 };
 
   constructor(canvas: HTMLCanvasElement, q: QualitySettings) {
@@ -251,7 +253,7 @@ export class Graphics {
 
   render(dt: number) {
     for (const f of this.onBeforeRender) f(dt);
-    if (this.q.reflections && this.water) {
+    if (this.q.reflections && this.water && this.reflectionNeeded()) {
       const hidden = this.reflectionHidden.map((o) => o.visible);
       this.reflectionHidden.forEach((o) => (o.visible = false));
       this.water.renderReflection(this.renderer, this.scene, this.camera);

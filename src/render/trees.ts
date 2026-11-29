@@ -549,7 +549,7 @@ export class TreeSystem {
     const leaves = new THREE.InstancedMesh(v.lods[lod].leaves, mats.leaves, cap);
     trunk.customDepthMaterial = mats.trunkDepth;
     leaves.customDepthMaterial = mats.leafDepth;
-    trunk.castShadow = leaves.castShadow = lod < 2 && this.detail >= 2;
+    trunk.castShadow = leaves.castShadow = (lod === 0 || (lod === 1 && this.detail >= 4)) && this.detail >= 2;
     trunk.receiveShadow = leaves.receiveShadow = true;
     trunk.frustumCulled = leaves.frustumCulled = false;
     leaves.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);

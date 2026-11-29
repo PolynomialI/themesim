@@ -99,8 +99,27 @@ export const PRESETS: Record<Exclude<PresetName, 'custom'>, Omit<QualitySettings
 
 const KEY = 'themesim.quality.v1';
 
+/** Pick a starting preset from the GPU: integrated / mobile graphics start on Medium. */
+function detectPreset(): Exclude<PresetName, 'custom'> {
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2') as WebGL2RenderingContext | null;
+    if (!gl) return 'low';
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)).toLowerCase();
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    const mobile = /android|iphone|ipad|mobile/i.test(navigator.userAgent);
+    if (mobile || /mali|adreno|powervr|swiftshader|llvmpipe|software/.test(name)) return 'low';
+    if (/intel|uhd|iris|apple m1|apple gpu/.test(name)) return 'medium';
+    return 'high';
+  } catch {
+    return 'medium';
+  }
+}
+
 export function defaultQuality(): QualitySettings {
-  return { preset: 'high', showFps: false, ...PRESETS.high };
+  const p = detectPreset();
+  return { preset: p, showFps: false, ...PRESETS[p] };
 }
 
 export function loadQuality(): QualitySettings {

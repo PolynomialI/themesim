@@ -18,7 +18,7 @@ const { chromium } = require('playwright');
   const ent = await page.evaluate(() => window.session.sim.park.world.parkEntrance);
   console.log('entrance', JSON.stringify(ent));
   // frame the build area from above
-  await page.evaluate((e) => { const c = window.session.cam; c.target.set((e.x + 0.5) * 4, 6, (e.z - 11) * 4); c.dist = 75; c.pitch = 1.1; c.yaw = 0; c.snap(); }, ent);
+  await page.evaluate((e) => { const c = window.session.cam; c.target.set((e.x + 8.5) * 4, 6, (e.z - 13) * 4); c.dist = 75; c.pitch = 1.1; c.yaw = 0; c.snap(); const p = window.session.sim.park; for (let z = e.z - 4; z >= e.z - 8; z--) p.buildPath(e.x, z, 2, false); }, ent);
   await page.waitForTimeout(800);
   // open paths drawer and pick the first surface
   await page.click('.tbtn[data-id="paths"]');
@@ -26,15 +26,24 @@ const { chromium } = require('playwright');
   await page.click('.drawer .card >> nth=1');
   await page.waitForTimeout(300);
   // drag a path north from the plaza
-  let a = await ts(ent.x, ent.z - 4), b = await ts(ent.x, ent.z - 12);
+  let a = await ts(ent.x, ent.z - 17), b = await ts(ent.x, ent.z - 9);
   await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 }); await page.mouse.move(b.x, b.y, { steps: 4 });
   await page.waitForTimeout(400);
   await shot('pt1_drag');
   await page.mouse.up();
-  // cross street
-  a = await ts(ent.x - 6, ent.z - 9); b = await ts(ent.x + 6, ent.z - 9);
+  // cross street (dismiss the quest dialog that the first drag triggers)
+  await page.waitForTimeout(1500); await dismiss();
+  if ((await page.evaluate(() => window.session.tool.name)) !== 'path') {
+    await page.evaluate(() => window.session.ui.openDrawer('paths'));
+    await page.waitForTimeout(300);
+    await page.click('.drawer .card >> nth=1');
+    await page.waitForTimeout(300);
+  }
+  a = await ts(ent.x - 2, ent.z - 12); b = await ts(ent.x + 5, ent.z - 12);
   await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 6 }); await page.mouse.up();
   await page.waitForTimeout(300);
+  await shot('pt1b_street');
+  console.log('diag', JSON.stringify(await page.evaluate(([a, b]) => ({ tool: window.session.tool.name, modal: window.session.ui.modalOpen(), elA: document.elementFromPoint(a.x, a.y)?.tagName + '.' + document.elementFromPoint(a.x, a.y)?.className, elB: document.elementFromPoint(b.x, b.y)?.tagName }), [a, b])), JSON.stringify(a), JSON.stringify(b));
   const paths = await page.evaluate(() => window.session.sim.park.counters.pathsBuilt);
   console.log('paths built', paths);
   // rides drawer -> carousel
@@ -46,7 +55,7 @@ const { chromium } = require('playwright');
   await page.waitForTimeout(800);
   await dismiss(); await page.click('.drawer .card >> nth=0');
   await page.waitForTimeout(300);
-  a = await ts(ent.x + 3, ent.z - 11);
+  a = await ts(ent.x + 3, ent.z - 14);
   await page.mouse.move(a.x, a.y, { steps: 3 });
   await page.waitForTimeout(300);
   await shot('pt2_ghost');

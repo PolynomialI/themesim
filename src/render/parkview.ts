@@ -100,6 +100,22 @@ export class ParkView {
     this.snow.frustumCulled = false;
     this.snow.count = 0;
     this.root.add(this.rain, this.snow);
+    // water bounding box for reflection culling
+    let wx0 = Infinity, wz0 = Infinity, wx1 = -Infinity, wz1 = -Infinity;
+    for (let z = 0; z < w.size; z++) for (let x = 0; x < w.size; x++) if (w.isWater(x, z)) {
+      wx0 = Math.min(wx0, x); wz0 = Math.min(wz0, z); wx1 = Math.max(wx1, x); wz1 = Math.max(wz1, z);
+    }
+    const waterBox = ocean ? new THREE.Box3(new THREE.Vector3(-3000, w.waterLevel - 1, -3000), new THREE.Vector3(3000, w.waterLevel + 1, 3000))
+      : isFinite(wx0) ? new THREE.Box3(new THREE.Vector3(wx0 * TILE, w.waterLevel - 1, wz0 * TILE), new THREE.Vector3((wx1 + 1) * TILE, w.waterLevel + 1, (wz1 + 1) * TILE)) : null;
+    const frustum = new THREE.Frustum();
+    const pm = new THREE.Matrix4();
+    gfx.reflectionNeeded = () => {
+      if (!waterBox) return false;
+      const cam = gfx.camera;
+      pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(pm);
+      return frustum.intersectsBox(waterBox);
+    };
     sim.weather.onLightning = () => {
       gfx.lightning = 1;
       p.events.emit('sound', { id: 'thunder' });

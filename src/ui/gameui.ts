@@ -382,7 +382,7 @@ export class GameUI {
         tab('queue', 'Queue Lines');
         tab('furniture', 'Furniture');
         if (this.drawerTab === 'furniture') {
-          for (const [a, label, ico, cost, tip] of [[Addon.Bench, 'Bench', 'bench', 50, 'Tired guests rest here'], [Addon.Bin, 'Litter Bin', 'bin', 30, 'Keeps paths clean'], [Addon.Lamp, 'Lamp', 'lamp', 40, 'Lights the path at night']] as const)
+          for (const [a, label, ico, cost, tip] of [[Addon.Bench, 'Bench', 'bench', 50, 'Tired guests rest here'], [Addon.Bin, 'Litter Bin', 'bin', 30, 'Keeps paths clean'], [Addon.Lamp, 'Lamp', 'lamp', 40, 'Lights the path at night'], [Addon.Sign, 'Signpost', 'pin', 20, 'Helps guests find their way: nobody gets lost near a signpost']] as const)
             card('a:' + a, label, coin(cost), () => '', () => use('a:' + a, new AddonTool(this.s, a)), 1, sel('a:' + a), tip, ico);
         } else {
           const q = this.drawerTab === 'queue';

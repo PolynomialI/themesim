@@ -846,6 +846,18 @@ export class GuestSystem {
     }
   }
 
+  private nearSign(tile: number): boolean {
+    const w = this.park.world;
+    const S = w.size;
+    const x = tile % S;
+    const z = Math.floor(tile / S);
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+      if (!w.inBounds(x + dx, z + dz)) continue;
+      if (w.addon[w.idx(x + dx, z + dz)] === Addon.Sign) return true;
+    }
+    return false;
+  }
+
   private standUp(g: Guest) {
     if (g.benchTile >= 0) {
       this.benchUse.set(g.benchTile, Math.max(0, (this.benchUse.get(g.benchTile) ?? 1) - 1));
@@ -954,7 +966,7 @@ export class GuestSystem {
           // stuck: wander until a route appears; after a long time just vanish
           g.lostT += dt;
           if (g.lostT > 120) g.state = 'gone';
-          if (g.target === 'gate' && g.lostT > 5) this.think(g, 'lost');
+          if (g.target === 'gate' && g.lostT > 5 && !this.nearSign(g.tile)) this.think(g, 'lost');
           this.wander(g);
           return;
         }
@@ -988,7 +1000,7 @@ export class GuestSystem {
       // dead end or off path: try any adjacent path
       g.moving = false;
       g.lostT += 0.5;
-      if (g.lostT > 10 && !g.hasMap) this.think(g, 'lost');
+      if (g.lostT > 10 && !g.hasMap && !this.nearSign(g.tile)) this.think(g, 'lost');
       return;
     }
     let choices = nb.filter((j) => j !== g.prevTile);

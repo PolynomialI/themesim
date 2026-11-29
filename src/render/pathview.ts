@@ -82,10 +82,31 @@ function makeLamp(broken = false): Proto {
   return protoFrom(mb);
 }
 
+function makeSign(): Proto {
+  const mb = new ModelBuilder();
+  const wood = M.wood(0x8a6a4a, 1, 2);
+  mb.cyl(wood, 0.06, 0.07, 2.6, T(0, 1.3, 0), 8);
+  mb.sphere(M.paint(0xe8c050, 0.3, 0.9), 0.08, T(0, 2.65, 0), 8, 6);
+  const cols = [0x2f6ad8, 0xd83a3a, 0x2fae6a];
+  for (let i = 0; i < 3; i++) {
+    const y = 2.25 - i * 0.42;
+    const yaw = [0.3, 2.1, -1.2][i];
+    const g = mb.g(M.paint(cols[i], 0.5, 0.2));
+    const m = T(0, y, 0, 0, yaw, 0);
+    const pts: [number, number][] = [[0.05, -0.14], [0.85, -0.14], [1.05, 0], [0.85, 0.14], [0.05, 0.14]];
+    const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, z)));
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.05, bevelEnabled: false });
+    geo.rotateX(Math.PI / 2);
+    g.addGeometry(geo, m);
+    geo.dispose();
+  }
+  return protoFrom(mb);
+}
+
 const PROTOS: Record<string, Proto> = {};
-function proto(k: 'bench' | 'benchB' | 'bin' | 'lamp' | 'lampB'): Proto {
+function proto(k: 'bench' | 'benchB' | 'bin' | 'lamp' | 'lampB' | 'sign'): Proto {
   if (!PROTOS[k]) {
-    PROTOS[k] = k === 'bench' ? makeBench() : k === 'benchB' ? makeBench(true) : k === 'bin' ? makeBin() : k === 'lamp' ? makeLamp() : makeLamp(true);
+    PROTOS[k] = k === 'bench' ? makeBench() : k === 'benchB' ? makeBench(true) : k === 'bin' ? makeBin() : k === 'lamp' ? makeLamp() : k === 'sign' ? makeSign() : makeLamp(true);
   }
   return PROTOS[k];
 }
@@ -298,6 +319,13 @@ export class PathView {
             m = new THREE.Matrix4().compose(P(px, y, pz), new THREE.Quaternion().setFromAxisAngle(P(0, 1, 0), yaw), P(1, 1, 1));
             const pr = add === Addon.Bench ? proto(broken ? 'benchB' : 'bench') : proto('bin');
             for (const pp of pr.parts) part(parts, pp.mat).addGeometry(pp.geo, m);
+          } else if (add === Addon.Sign) {
+            const sd = side >= 0 ? side : 2;
+            const px = cxm + DX[sd] * 1.6 - DZ[sd] * 1.6;
+            const pz = czm + DZ[sd] * 1.6 + DX[sd] * 1.6;
+            const y = w.pathHeightLocal(x, z, (px - x0) / TILE, (pz - z0) / TILE) + SURF_Y;
+            m = new THREE.Matrix4().makeTranslation(px, y, pz);
+            for (const pp of proto('sign').parts) part(parts, pp.mat).addGeometry(pp.geo, m);
           } else if (add === Addon.Lamp) {
             const sd = side >= 0 ? side : 1;
             const px = cxm + DX[sd] * 1.6 + DZ[sd] * 1.6;

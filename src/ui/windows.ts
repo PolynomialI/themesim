@@ -457,6 +457,7 @@ function guestActivity(ui: GameUI, g: Guest): string {
 export function openGuestList(ui: GameUI) {
   const sim = ui.sim;
   let sort: 'happy' | 'money' | 'name' = 'happy';
+  let filter: 'all' | 'unhappy' | 'hungry' | 'broke' | 'queuing' = 'all';
   ui.wm.open({
     id: 'guests',
     title: 'Guests',
@@ -492,7 +493,10 @@ export function openGuestList(ui: GameUI) {
       } else {
         const bar2 = h('div', { cls: 'row', style: 'margin-bottom:8px' }, 'Sort by', ...(['happy', 'money', 'name'] as const).map((k) => btn(k === 'happy' ? 'Happiness' : k === 'money' ? 'Cash' : 'Name', () => { sort = k; ui.wm.wins.get('guests')?.rerender(); }, sort === k ? 'small' : 'ghost small')));
         b.append(bar2);
-        const arr = [...inPark].sort((a, c) => (sort === 'happy' ? a.happiness - c.happiness : sort === 'money' ? c.money - a.money : a.name.localeCompare(c.name))).slice(0, 80);
+        const filters: [typeof filter, string][] = [['all', 'All'], ['unhappy', 'Unhappy'], ['hungry', 'Hungry/thirsty'], ['broke', 'Low cash'], ['queuing', 'Queuing']];
+        b.append(h('div', { cls: 'row', style: 'margin-bottom:8px' }, 'Show', ...filters.map(([k, l]) => btn(l, () => { filter = k; ui.wm.wins.get('guests')?.rerender(); }, filter === k ? 'small' : 'ghost small'))));
+        const pass = (g: Guest) => filter === 'all' || (filter === 'unhappy' && g.happiness < 45) || (filter === 'hungry' && (g.hunger > 60 || g.thirst > 60)) || (filter === 'broke' && g.money < 8) || (filter === 'queuing' && g.state === 'queuing');
+        const arr = [...inPark].filter(pass).sort((a, c) => (sort === 'happy' ? a.happiness - c.happiness : sort === 'money' ? c.money - a.money : a.name.localeCompare(c.name))).slice(0, 80);
         const list = h('div', { cls: 'list' });
         for (const g of arr) {
           const face = g.happiness > 70 ? 'smile' : g.happiness > 40 ? 'meh' : 'frown';

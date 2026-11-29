@@ -74,8 +74,10 @@ export class ModelBuilder {
     for (const [mat, b] of this.parts) {
       if (b.empty) continue;
       const mesh = new THREE.Mesh(b.build(), mat);
-      const transparent = (mat as THREE.MeshStandardMaterial).transparent;
-      mesh.castShadow = this.castShadow && !transparent && !(mat as any).userData?.noShadow;
+      const sm = mat as THREE.MeshStandardMaterial;
+      const transparent = sm.transparent;
+      const glowing = !!sm.emissive && sm.emissive.getHex() !== 0 && sm.emissiveMap == null && sm.color.equals(sm.emissive);
+      mesh.castShadow = this.castShadow && !transparent && !glowing && !(mat as any).userData?.noShadow;
       mesh.receiveShadow = true;
       grp.add(mesh);
     }
