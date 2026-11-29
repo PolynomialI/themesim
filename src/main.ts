@@ -8,6 +8,8 @@ import { generateMap, MapStyle } from './sim/mapgen';
 import { TerrainView } from './render/terrain';
 import { WaterView } from './render/water';
 import { CameraController } from './render/camera';
+import { TreeSystem, Species } from './render/trees';
+import { Rng } from './util/rng';
 
 async function boot() {
   const canvas = document.getElementById('view') as HTMLCanvasElement;
@@ -18,10 +20,26 @@ async function boot() {
   const gfx = new Graphics(canvas, q);
   const world = new World(128);
   const style = (params.get('style') as MapStyle) || 'lake';
-  generateMap(world, { style, seed: 12345 });
+  const gen = generateMap(world, { style, seed: 12345 });
   const terrain = new TerrainView(world);
   terrain.buildAll();
-  terrain.buildCountryside(12345);
+  const hAt = terrain.buildCountryside(12345);
+  const trees = new TreeSystem();
+  gfx.scene.add(trees.group);
+  let tid = 1;
+  const rng = new Rng(5);
+  for (const t of gen.trees) {
+    const wx = t.x * TILE, wz = t.z * TILE;
+    trees.add({ id: tid++, species: t.species as Species, variant: rng.int(0, 4), x: wx, y: world.heightAt(wx, wz), z: wz, rot: rng.range(0, 6.28), scale: rng.range(0.85, 1.15), tint: rng.next() });
+  }
+  for (let i = 0; i < 2500; i++) {
+    const cx = rng.range(-80, 128 + 80), cz = rng.range(-80, 128 + 80);
+    if (cx > -1 && cz > -1 && cx < 129 && cz < 129) continue;
+    const h = hAt(cx, cz);
+    if (h < world.waterLevel + 0.7) continue;
+    trees.add({ id: tid++, decor: true, species: rng.pick(['oak', 'pine', 'pine', 'birch', 'maple'] as Species[]), variant: rng.int(0, 4), x: cx * TILE, y: h - 0.2, z: cz * TILE, rot: rng.range(0, 6.28), scale: rng.range(0.8, 1.2), tint: rng.next() });
+  }
+  trees.setSeason(Number(params.get('season') || 0.5));
   gfx.scene.add(terrain.group);
   const water = new WaterView(world.size, terrain.heightTex);
   water.setLevel(world.waterLevel);
@@ -43,6 +61,7 @@ async function boot() {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     cam.update(dt);
+    trees.update(dt, gfx.camera.position, now / 1000);
     gfx.focus.copy(cam.focus);
     water.material.uniforms.uTime.value += dt;
     const sky = gfx.sky;

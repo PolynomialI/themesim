@@ -20,7 +20,7 @@ procedural, and there are no external art or audio files.
 ## Done checklist
 
 ### Graphics and engine
-- [ ] Presets: Low, Medium, High and Ultra.
+- [ ] Presets: Very Low, Low, Medium, High and Ultra.
 - [ ] Individual settings:
   - render scale
   - shadow quality (off / 1024 / 2048 / 4096)
@@ -28,7 +28,9 @@ procedural, and there are no external art or audio files.
   - bloom
   - anti-aliasing
   - grass detail
-  - foliage density
+  - tree detail (Ultra / High / Medium / Low / Off). Lower levels use simpler
+    tree models closer to the camera and fewer countryside trees. Low removes
+    countryside trees entirely, and Off hides all trees.
   - water reflections
   - draw distance
   - guest detail
@@ -198,8 +200,6 @@ procedural, and there are no external art or audio files.
       value and company value.
 - [ ] Marketing campaigns: free-entry vouchers, park advertising and ride
       promotion.
-- [ ] Research with selectable categories and funding levels. Rides, stalls,
-      scenery and coaster features unlock over time.
 - [ ] Park rating from 0 to 1000, based on happiness, variety, cleanliness,
       crowding and breakdowns.
 - [ ] Calendar with months and seasons. Temperature and weather vary by season.
@@ -211,8 +211,28 @@ procedural, and there are no external art or audio files.
       statues, planters and flags.
 - [ ] Scenery near rides raises their excitement rating.
 
+### Progression (mobile-tycoon style)
+- [ ] Player XP and levels (1–30). You earn XP from building, guest
+      happiness, ride income, quests and milestones.
+- [ ] New rides, stalls, scenery, coaster styles and features unlock as you
+      level up. This replaces research.
+- [ ] Level-up celebration screen that shows what was unlocked.
+- [ ] Story campaign in chapters. You inherit a run-down family park, and
+      recurring characters (a mentor, the staff and a rival tycoon) speak in
+      dialog scenes with drawn portraits.
+- [ ] Main story quests that drive each chapter, side quests, and daily tasks.
+      A quest log tracks progress.
+- [ ] Rewards: cash, XP and Golden Tickets, a premium currency earned only in
+      game. Tickets buy exclusive decorations and boosts.
+- [ ] Achievements with a trophy screen.
+- [ ] Park star rating (1–5 stars) alongside the 0–1000 park rating.
+- [ ] Bright, chunky, playful UI in the style of mobile tycoon games, with
+      large touch-friendly buttons. Touch controls for the camera: drag to
+      pan, pinch to zoom, two-finger twist to rotate.
+
 ### Game modes
 - [ ] Main menu with a live animated park in the background.
+- [ ] Story mode: the main campaign described above.
 - [ ] Sandbox mode: choose map style and seed, plus optional unlimited money
       and everything unlocked.
 - [ ] At least 5 scenarios on different generated maps (meadow, lake, canyon,

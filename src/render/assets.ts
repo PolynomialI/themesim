@@ -36,7 +36,7 @@ export async function generateTextures(size: number, onProgress: (p: number, lab
     ['Tiling slate roofs', () => (Tex.slate = TG.generatePbr(S, TG.shinglesSampler([0.28, 0.3, 0.34]), 3))],
     ['Weaving fabric', () => (Tex.fabric = TG.generatePbr(S / 2, TG.fabricSampler(), 1))],
     ['Growing bark', () => (Tex.bark = TG.generatePbr(S / 2, TG.barkSampler(), 3))],
-    ['Growing birch bark', () => (Tex.birch = TG.generatePbr(S / 2, TG.barkSampler([0.85, 0.83, 0.78]), 2))],
+    ['Growing birch bark', () => (Tex.birch = TG.generatePbr(S / 2, TG.barkSampler([0.74, 0.72, 0.68]), 2))],
     ['Polishing marble', () => (Tex.stone = TG.generatePbr(S, TG.stoneSampler(), 1))],
     ['Making ripples', () => {
       const w = TG.generatePbr(S, TG.waterNormalSampler(), 6);

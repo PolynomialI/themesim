@@ -454,6 +454,7 @@ export function fabricSampler(): Sampler {
 }
 
 export function barkSampler(base = [0.32, 0.24, 0.18]): Sampler {
+  // base color of bark
   return (u, v, s) => {
     const fib = N.fbm(u * 24, v * 3, 4, 24) * 0.5 + 0.5;
     const rid = N2.ridged(u * 12, v * 2, 4, 12);
@@ -539,13 +540,13 @@ export function leafCard(kind: LeafKind, seed = 1): THREE.CanvasTexture {
     const x = cx + Math.cos(a) * r;
     const y = cy + Math.sin(a) * r;
     const rot = a + (rng.next() - 0.5) * 1.2;
-    const shade = 0.65 + rng.next() * 0.45;
+    const shade = Math.min(1, 0.62 + rng.next() * 0.42);
     g.save();
     g.translate(x, y);
     g.rotate(rot);
     if (kind === 'needle') {
       const L = 18 + rng.next() * 14;
-      g.strokeStyle = `rgb(${Math.round(60 * shade)},${Math.round(110 * shade)},${Math.round(70 * shade)})`;
+      g.strokeStyle = `rgb(${Math.round(200 * shade)},${Math.round(225 * shade)},${Math.round(200 * shade)})`;
       g.lineWidth = 2;
       g.beginPath();
       g.moveTo(-L / 2, 0);
@@ -566,7 +567,7 @@ export function leafCard(kind: LeafKind, seed = 1): THREE.CanvasTexture {
         g.rotate((Math.PI * 2) / 5);
         g.fillStyle = pink
           ? `rgb(${Math.round(250 * shade)},${Math.round(185 * shade)},${Math.round(205 * shade)})`
-          : `rgb(${Math.round(120 * shade)},${Math.round(160 * shade)},${Math.round(80 * shade)})`;
+          : `rgb(${Math.round(110 * shade)},${Math.round(150 * shade)},${Math.round(80 * shade)})`;
         g.beginPath();
         g.ellipse(R * 0.6, 0, R * 0.65, R * 0.45, 0, 0, Math.PI * 2);
         g.fill();
@@ -577,7 +578,7 @@ export function leafCard(kind: LeafKind, seed = 1): THREE.CanvasTexture {
       g.fill();
     } else if (kind === 'maple') {
       const R = 10 + rng.next() * 6;
-      g.fillStyle = `rgb(${Math.round(150 * shade)},${Math.round(175 * shade)},${Math.round(120 * shade)})`;
+      g.fillStyle = `rgb(${Math.round(225 * shade)},${Math.round(235 * shade)},${Math.round(210 * shade)})`;
       g.beginPath();
       for (let p = 0; p < 10; p++) {
         const ang = (p / 10) * Math.PI * 2;
@@ -589,7 +590,7 @@ export function leafCard(kind: LeafKind, seed = 1): THREE.CanvasTexture {
     } else {
       const L = kind === 'small' ? 7 + rng.next() * 4 : 12 + rng.next() * 8;
       const Wd = L * (kind === 'small' ? 0.5 : 0.42);
-      const col = `rgb(${Math.round(150 * shade)},${Math.round(180 * shade)},${Math.round(115 * shade)})`;
+      const col = `rgb(${Math.round(222 * shade)},${Math.round(236 * shade)},${Math.round(205 * shade)})`;
       g.fillStyle = col;
       g.beginPath();
       g.moveTo(-L / 2, 0);

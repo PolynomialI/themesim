@@ -11,7 +11,7 @@ await page.goto(url, { waitUntil: 'load', timeout: 120000 });
 try { await page.waitForFunction(() => window.__ready === true, null, { timeout: 120000 }); } catch (e) { logs.push('not ready: ' + e.message); }
 await page.waitForTimeout(+wait);
 if (process.env.EVAL) { try { console.log('EVAL:', JSON.stringify(await page.evaluate(process.env.EVAL))); } catch (e) { console.log('EVAL error', e.message); } await page.waitForTimeout(+(process.env.EVALWAIT || 1500)); }
-await page.screenshot({ path: out });
+await page.screenshot({ path: out, timeout: 180000 });
 console.log(logs.slice(0, 30).join('\n'));
 await browser.close();
 })();
