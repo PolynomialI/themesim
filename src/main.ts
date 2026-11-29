@@ -1,0 +1,66 @@
+import * as THREE from 'three';
+import './ui/base.css';
+import { Graphics } from './render/graphics';
+import { loadQuality } from './render/quality';
+import { generateTextures } from './render/assets';
+import { World, TILE } from './sim/world';
+import { generateMap, MapStyle } from './sim/mapgen';
+import { TerrainView } from './render/terrain';
+import { WaterView } from './render/water';
+import { CameraController } from './render/camera';
+
+async function boot() {
+  const canvas = document.getElementById('view') as HTMLCanvasElement;
+  const q = loadQuality();
+  const params = new URLSearchParams(location.search);
+  if (params.get('q')) Object.assign(q, JSON.parse(params.get('q')!));
+  await generateTextures(512, (p, l) => console.log('tex', p.toFixed(2), l));
+  const gfx = new Graphics(canvas, q);
+  const world = new World(128);
+  const style = (params.get('style') as MapStyle) || 'lake';
+  generateMap(world, { style, seed: 12345 });
+  const terrain = new TerrainView(world);
+  terrain.buildAll();
+  terrain.buildCountryside(12345);
+  gfx.scene.add(terrain.group);
+  const water = new WaterView(world.size, terrain.heightTex);
+  water.setLevel(world.waterLevel);
+  terrain.U.uWater.value = world.waterLevel;
+  gfx.scene.add(water.mesh);
+  gfx.water = water;
+  gfx.applyQuality(q);
+  const cam = new CameraController(gfx.camera, canvas);
+  cam.groundAt = (x, z) => world.heightAt(x, z);
+  cam.target.set(64 * TILE, 0, 70 * TILE);
+  cam.dist = Number(params.get('dist') || 220);
+  cam.pitch = Number(params.get('pitch') || 0.6);
+  cam.yaw = Number(params.get('yaw') || 0.6);
+  cam.snap();
+  const hour = Number(params.get('hour') || 15);
+  let last = performance.now();
+  const loop = () => {
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    cam.update(dt);
+    gfx.focus.copy(cam.focus);
+    water.material.uniforms.uTime.value += dt;
+    const sky = gfx.sky;
+    gfx.updateEnvironment(hour, 0.45, Number(params.get('cloud') || 0.3), Number(params.get('overcast') || 0), dt, dt);
+    water.material.uniforms.uSunDir.value.copy(sky.sunDir.y > 0 ? sky.sunDir : sky.moonDir);
+    water.material.uniforms.uSunColor.value.copy(sky.sunColor);
+    water.material.uniforms.uSunI.value = sky.sunIntensity;
+    water.material.uniforms.uAmbient.value.copy(sky.ambientColor).multiplyScalar(sky.ambientIntensity * 2 + 0.2 * (1 - sky.nightFactor));
+    gfx.render(dt);
+    requestAnimationFrame(loop);
+  };
+  loop();
+  (window as any).__ready = true;
+  (window as any).gfx = gfx;
+  (window as any).cam = cam;
+  (window as any).THREE = THREE;
+}
+boot().catch((e) => {
+  console.error(e);
+  document.body.innerHTML = '<pre style="color:red">' + (e?.stack || e) + '</pre>';
+});
