@@ -1,8 +1,8 @@
 /**
  * Game clock. One in-game day = DAY_SECONDS real seconds at 1x. Months have DAYS_PER_MONTH days.
  */
-export const DAY_SECONDS = 180;
-export const DAYS_PER_MONTH = 5;
+export const DAY_SECONDS = 480;
+export const DAYS_PER_MONTH = 3;
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const MONTHS_SHORT = MONTHS.map((m) => m.slice(0, 3));
 

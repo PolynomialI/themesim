@@ -231,7 +231,7 @@ function leafCards(
   const e = new THREE.Euler();
   for (const sp of spots) {
     if (rng.next() > keep) continue;
-    const size = cardSize * sp.s * (keep < 0.5 ? 1 / Math.sqrt(keep * 1.6) : 1);
+    const size = cardSize * sp.s * (keep < 1 ? 1 / Math.pow(keep, 0.55) : 1);
     const nCards = 2;
     for (let c = 0; c < nCards; c++) {
       if (flatten < 0.3) e.set(-Math.PI / 2 + rng.range(-0.45, 0.45), rng.range(0, Math.PI * 2), rng.range(-0.3, 0.3), 'YXZ');
@@ -379,8 +379,8 @@ export class TreeFactory {
         const center = V(cx / n, cy / n - (conifer ? 0 : H * 0.08), cz / n);
         const card = conifer ? (sp === 'cypress' ? 1.6 : 2.1) : sp === 'birch' ? 1.5 : sp === 'cherry' ? 1.9 : 2.2;
         lods.push({ trunk: tubeBranches(sk.branches, 3, 9), leaves: leafCards(sk.leafSpots, center, card, 1, new Rng(v + 11), conifer ? 0.25 : 0.6) });
-        lods.push({ trunk: tubeBranches(sk.branches, 1, 6), leaves: leafCards(sk.leafSpots, center, card, 0.42, new Rng(v + 12), conifer ? 0.25 : 0.6) });
-        lods.push({ trunk: tubeBranches(sk.branches, 0, 5), leaves: leafCards(sk.leafSpots, center, card, 0.16, new Rng(v + 13), conifer ? 0.25 : 0.6) });
+        lods.push({ trunk: tubeBranches(sk.branches, 1, 6), leaves: leafCards(sk.leafSpots, center, card, 0.55, new Rng(v + 12), conifer ? 0.25 : 0.6) });
+        lods.push({ trunk: tubeBranches(sk.branches, 0, 5), leaves: leafCards(sk.leafSpots, center, card, 0.25, new Rng(v + 13), conifer ? 0.25 : 0.6) });
       }
       list.push({ lods, height: H });
     }
@@ -572,20 +572,20 @@ export class TreeSystem {
     }
     // spring green-up, summer, autumn coloring, winter bare
     if (def.id === 'cherry' || def.id === 'flowerbush') {
-      if (s > 0.22 && s < 0.4) {
+      if (s > 0.16 && s < 0.36) {
         out.set(0xffffff).multiplyScalar(lerp(0.92, 1.05, tint));
         return 1;
       }
     }
     const summer = def.id === 'cherry' ? new THREE.Color(0x6a9440) : def.id === 'flowerbush' ? new THREE.Color(0x5e8a3e) : base;
-    if (s < 0.17 || s > 0.94) {
+    if (s < 0.1 || s > 0.94) {
       out.copy(summer);
       return 0;
     }
-    if (s < 0.25) {
+    if (s < 0.2) {
       // budding: light green, partially leafed
-      out.copy(summer).lerp(new THREE.Color(0xa8c860), 0.5);
-      return clamp((s - 0.17) / 0.08, 0.15, 1);
+      out.copy(summer).lerp(new THREE.Color(0xa8c860), 0.5 * (1 - (s - 0.1) / 0.1));
+      return clamp((s - 0.1) / 0.06, 0.15, 1);
     }
     if (s < 0.68) {
       out.copy(summer).multiplyScalar(lerp(0.88, 1.12, tint));

@@ -232,12 +232,33 @@ export class Park {
   }
 
   // ------------------------------------------------------------------ placement checks
-  tileFree(x: number, z: number, allowPath = false): string | null {
+  /** tree entity occupying a tile (auto-cleared by construction) */
+  treeAt(x: number, z: number): number {
+    if (!this.world.inBounds(x, z)) return 0;
+    const id = this.world.occ[this.world.idx(x, z)];
+    if (id <= 0) return 0;
+    const e = this.entities.get(id);
+    return e && e.kind === 'tree' ? id : 0;
+  }
+
+  /** remove trees on tiles before building; returns clearing cost */
+  clearTrees(tiles: [number, number][], dryRun = false): number {
+    let cost = 0;
+    for (const [x, z] of tiles) {
+      const t = this.treeAt(x, z);
+      if (!t) continue;
+      cost += 10;
+      if (!dryRun) this.removeEntity(t, false);
+    }
+    return cost;
+  }
+
+  tileFree(x: number, z: number, allowPath = false, allowTrees = true): string | null {
     const w = this.world;
     if (!w.inBounds(x, z)) return 'Outside the map';
     if (!w.isOwned(x, z)) return 'You don\'t own this land';
     const i = w.idx(x, z);
-    if (w.occ[i] !== 0) return 'Something is already here';
+    if (w.occ[i] !== 0 && !(allowTrees && this.treeAt(x, z))) return 'Something is already here';
     if (this.trackTiles.has(i)) return 'A coaster track is in the way';
     if (!allowPath && w.pathType[i]) return 'There is a path here';
     if (w.isWater(x, z)) return 'Can\'t build on water';
@@ -288,11 +309,12 @@ export class Park {
     if (!dd) return { ok: false, reason: 'Unknown object', cost: 0 };
     if (!this.isUnlocked(defId)) return { ok: false, reason: `Unlocks at level ${unlockLevel(defId)}`, cost: dd.cost };
     const tiles = entityTiles({ x, z, rot, defId });
+    const clearOk = dd.kind !== 'tree';
     for (const [tx, tz] of tiles) {
-      const r = this.tileFree(tx, tz);
+      const r = this.tileFree(tx, tz, false, clearOk);
       if (r) return { ok: false, reason: r, cost: dd.cost };
     }
-    let cost = dd.cost;
+    let cost = dd.cost + (clearOk ? this.clearTrees(tiles, true) : 0);
     let level: number | undefined;
     const needFlat = dd.kind !== 'tree' && !(dd.kind === 'scenery' && (dd as SceneryDef).quarter);
     if (needFlat && !tiles.every(([tx, tz]) => this.world.isFlat(tx, tz)) || tiles.length > 1) {
@@ -312,6 +334,7 @@ export class Park {
         const r = this.tileFree(px, pz);
         if (r) return { ok: false, reason: 'Entrance/exit: ' + r, cost };
       }
+      cost += this.clearTrees([ent, ext], true);
     }
     if ((dd as AnyDef & { tickets?: number }).tickets && !this.ticketsAvailable((dd as SceneryDef).tickets!))
       return { ok: false, reason: `Needs ${(dd as SceneryDef).tickets} Golden Tickets`, cost };
@@ -339,6 +362,13 @@ export class Park {
     }
     const dd = def(defId);
     const tiles = entityTiles({ x, z, rot, defId });
+    if (dd.kind !== 'tree') {
+      this.clearTrees(tiles);
+      if (dd.kind === 'ride') {
+        const rd = dd as RideDef;
+        this.clearTrees([localToWorld(rd, x, z, rot, rd.entrance[0], rd.entrance[1]), localToWorld(rd, x, z, rot, rd.exit[0], rd.exit[1])]);
+      }
+    }
     if (chk.level !== undefined) this.flatten(tiles, chk.level);
     if (!opts.free) this.finance.spend('construction', chk.cost);
     if ((dd as SceneryDef).tickets && !opts.free) this.spendTickets((dd as SceneryDef).tickets!);
@@ -508,9 +538,9 @@ export class Park {
     if (!w.inBounds(x, z)) return { ok: false, reason: 'Outside the map', cost: 0 };
     if (!w.isOwned(x, z)) return { ok: false, reason: 'You don\'t own this land', cost: 0 };
     const i = w.idx(x, z);
-    if (w.occ[i] !== 0) return { ok: false, reason: 'Something is in the way', cost: 0 };
+    if (w.occ[i] !== 0 && !this.treeAt(x, z)) return { ok: false, reason: 'Something is in the way', cost: 0 };
     const sdef = PATH_SURFACES.find((p) => p.id === surface);
-    let cost = queue ? QUEUE_COST : sdef?.cost ?? 12;
+    let cost = (queue ? QUEUE_COST : sdef?.cost ?? 12) + (this.treeAt(x, z) ? 10 : 0);
     let h: number;
     let slope = -1;
     if (elevH !== undefined && elevH > w.tileMaxH(x, z)) {
@@ -548,6 +578,7 @@ export class Park {
       return false;
     }
     const i = w.idx(x, z);
+    this.clearTrees([[x, z]]);
     const had = w.pathType[i] !== 0;
     if (!w.isFlat(x, z) && c.slope === -1 && (elevH === undefined || elevH <= w.tileMaxH(x, z))) this.flatten([[x, z]], c.h!);
     this.finance.spend('construction', had ? Math.round(c.cost * 0.5) : c.cost);
