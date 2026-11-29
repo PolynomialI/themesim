@@ -222,7 +222,7 @@ export class Graphics {
       const old = this.envRT;
       this.envRT = this.pmrem.fromScene(this.skyScene, 0.02, 0.1, 1000);
       this.scene.environment = this.envRT.texture;
-      this.scene.environmentIntensity = THREE.MathUtils.lerp(1.0, 0.25, sky.nightFactor) * (1 - overcast * 0.35) * T.env;
+      this.scene.environmentIntensity = THREE.MathUtils.lerp(1.25, 0.3, sky.nightFactor) * (1 - overcast * 0.3) * T.env;
       this.water?.updateSkyCube(this.renderer, this.skyScene);
       this.sampleHorizon();
       sky.uniforms.showSunDisc.value = showSun;

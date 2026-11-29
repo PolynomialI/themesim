@@ -7,7 +7,7 @@
     "strict": true,
     "noUnusedLocals": false,
     "noUnusedParameters": false,
-    "noImplicitOverride": true,
+    "noImplicitOverride": false,
     "skipLibCheck": true,
     "isolatedModules": true,
     "types": ["vite/client"],

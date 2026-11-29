@@ -165,7 +165,7 @@ export class SkySystem {
     }
     // ambient fill (in addition to environment map)
     this.ambientColor.setRGB(lerp(0.75, 0.35, this.nightFactor), lerp(0.82, 0.42, this.nightFactor), lerp(0.95, 0.7, this.nightFactor));
-    this.ambientIntensity = lerp(0.12, 0.28, this.nightFactor) + overcast * 0.25;
+    this.ambientIntensity = lerp(0.3, 0.32, this.nightFactor) + overcast * 0.3;
     // fog: matches horizon tone
     const day = new THREE.Color(0.62, 0.72, 0.84);
     const dusk = new THREE.Color(0.78, 0.6, 0.5);
@@ -173,7 +173,7 @@ export class SkySystem {
     const storm = new THREE.Color(0.42, 0.45, 0.5);
     this.fogColor.copy(day).lerp(dusk, warm * sunUp * 0.8).lerp(night, this.nightFactor).lerp(storm.multiplyScalar(1 - this.nightFactor * 0.85), overcast * 0.8);
     // eye adaptation
-    this.exposure = lerp(1.15, 1.9, this.nightFactor) * lerp(1, 1.2, overcast);
+    this.exposure = lerp(1.25, 1.9, this.nightFactor) * lerp(1, 1.2, overcast) * lerp(1.18, 1, smoothstep(0.05, 0.4, this.sunDir.y));
     void clamp;
   }
 }

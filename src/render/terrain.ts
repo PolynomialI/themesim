@@ -163,7 +163,7 @@ void terrainSplat() {
     vec2 fw = fwidth(gp);
     vec2 gl = smoothstep(vec2(0.5) - fw * 1.2, vec2(0.5), gd);
     float line = max(gl.x, gl.y);
-    alb = mix(alb, vec3(1.0), line * uGrid * 0.35);
+    alb = mix(alb, vec3(1.0), line * uGrid * 0.22);
     // selection
     if (uSelOn > 0.5) {
       vec2 q = vWPos.xz;

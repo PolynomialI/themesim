@@ -138,9 +138,19 @@ export class GuestSystem {
     const p = this.park;
     const rng = p.rng;
     const w = p.world;
-    const tile = p.roadEnd;
-    const x = (tile % w.size + 0.5) * TILE;
-    const z = (Math.floor(tile / w.size) + 0.5) * TILE + 1.5;
+    // appear on the approach road a short walk from the gate
+    const gx = p.gateTile % w.size;
+    const gz = Math.floor(p.gateTile / w.size);
+    let tile = p.roadEnd;
+    for (let k = 7; k >= 2; k--) {
+      const tz = gz + k;
+      if (tz < w.size && w.pathType[w.idx(gx, tz)]) {
+        tile = w.idx(gx, tz);
+        break;
+      }
+    }
+    const x = (tile % w.size + 0.5) * TILE + rng.range(-1, 1);
+    const z = (Math.floor(tile / w.size) + 0.5) * TILE + rng.range(-1, 1);
     const child = rng.chance(0.22);
     const g: Guest = {
       id: this.nextId++,

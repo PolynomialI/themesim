@@ -147,7 +147,7 @@ export class GameSim {
     p.mode = opt.mode;
     p.scenarioId = sc?.id ?? '';
     p.name = opt.name ?? (sc ? sc.name : opt.mode === 'story' ? 'Bramblewood Park' : 'My Park');
-    this.gen = generateMap(p.world, { style, seed, ownedFraction: sc?.ownedFraction ?? (opt.mode === 'story' ? 0.32 : 0.45) });
+    this.gen = generateMap(p.world, { style, seed, ownedFraction: sc?.ownedFraction ?? (opt.mode === 'story' ? 0.32 : 0.45), ownedTreeFactor: opt.mode === 'story' ? 0.12 : 0.2 });
     p.setupEntrance();
     // trees from generation become entities (only on map tiles)
     for (const t of this.gen.trees) {
@@ -190,6 +190,9 @@ export class GameSim {
       this.prog.startStory();
     }
     p.clock.t = 0;
+    p.clock.startHour = 10;
+    this.rating.compute();
+    this.rating.value = Math.round(this.rating.breakdown.reduce((a, b) => a + b.value, 0));
     this.prog.newDailies();
     p.addNews(`Welcome to ${p.name}!`, 'info');
   }

@@ -20,6 +20,7 @@ export interface MapGenOptions {
   seed: number;
   ownedFraction?: number; // 0..1 of the map owned at start
   treeDensity?: number;
+  ownedTreeFactor?: number;
 }
 
 export function generateMap(w: World, opt: MapGenOptions): MapGenResult {
@@ -164,7 +165,7 @@ export function generateMap(w: World, opt: MapGenOptions): MapGenResult {
       const own = w.own[w.idx(x, z)];
       const clump = smoothstep(-0.1, 0.5, n2.fbm(x / 12 + 40, z / 12, 3));
       let p = density * (0.25 + clump * 1.6);
-      if (own === Own.Owned) p *= 0.35;
+      if (own === Own.Owned) p *= opt.ownedTreeFactor ?? 0.35;
       if (w.tileMaxH(x, z) - w.tileMinH(x, z) > 3) p *= 0.4;
       if (rng.chance(p)) {
         trees.push({ x: x + rng.range(0.2, 0.8), z: z + rng.range(0.2, 0.8), species: speciesFor(x, z) });
