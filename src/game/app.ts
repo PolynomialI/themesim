@@ -50,7 +50,16 @@ export class App {
     await new Promise((r) => setTimeout(r, 0));
     this.gfx = new Graphics(this.canvas, q);
     barI.style.width = '100%';
-    if (params.get('autostart')) {
+    if (params.get('demo')) {
+      load.remove();
+      const sim = buildSamplePark(7, 'meadow');
+      for (let i = 0; i < 20 * Number(params.get('warm') || 90); i++) sim.tick(0.05);
+      if (params.get('hour')) {
+        const c = sim.park.clock;
+        c.t += (((Number(params.get('hour')) - c.hour + 24) % 24) / 24) * 480;
+      }
+      this.beginSession(sim);
+    } else if (params.get('autostart')) {
       load.remove();
       this.startGame({ mode: (params.get('autostart') as any) || 'story', style: (params.get('style') as MapStyle) || undefined, seed: Number(params.get('seed') || 0) || undefined, scenarioId: params.get('scenario') || undefined, allUnlocked: params.has('unlocked'), unlimitedMoney: params.has('unlimited') });
     } else {

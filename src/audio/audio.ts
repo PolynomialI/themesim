@@ -350,6 +350,39 @@ export class AudioEngine {
     if (music) this.musicTick(dt);
   }
 
+  // ------------------------------------------------------------------ band organ (carousel)
+  private organT = 0;
+  private organStep = 0;
+  organ(dt: number, vol: number) {
+    if (!this.ctx || vol <= 0.01) {
+      this.organStep = 0;
+      return;
+    }
+    this.organT -= dt;
+    if (this.organT > 0) return;
+    const beat = 60 / 150; // waltz
+    this.organT += beat;
+    if (this.organT < -0.5) this.organT = beat;
+    const s = this.organStep++;
+    const mtf = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
+    const v = vol * vol;
+    const bar = Math.floor(s / 3) % 8;
+    const chords = [[0, 4, 7], [0, 4, 7], [5, 9, 12], [5, 9, 12], [7, 11, 14], [7, 11, 14], [0, 4, 7], [7, 11, 14]];
+    const ch = chords[bar];
+    const root = 53; // F3
+    const b = s % 3;
+    if (b === 0) this.tone(mtf(root - 12 + ch[0]), 0.35, 'triangle', 0.18 * v);
+    else {
+      this.tone(mtf(root + ch[1]), 0.18, 'square', 0.035 * v);
+      this.tone(mtf(root + ch[2]), 0.18, 'square', 0.035 * v);
+    }
+    const mel = [12, 16, 19, 21, 19, 16, 17, 21, 24, 23, 19, 16, 14, 17, 21, 19, 16, 12, 11, 14, 19, 16, 12, 7];
+    const note = root + 12 + mel[s % mel.length];
+    this.tone(mtf(note), beat * 0.9, 'square', 0.03 * v);
+    this.tone(mtf(note) * 2.003, beat * 0.8, 'sine', 0.035 * v);
+    this.tone(mtf(note) * 0.5, beat * 0.9, 'sine', 0.02 * v);
+  }
+
   // ------------------------------------------------------------------ generative music
   private musicTick(dt: number) {
     const bpm = 112;

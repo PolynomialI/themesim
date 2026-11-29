@@ -22,6 +22,7 @@ import { setNightFactor } from './assets';
 import { Rng } from '../util/rng';
 import { QualitySettings } from './quality';
 import { MapGenResult } from '../sim/mapgen';
+import { GrassSystem } from './grass';
 
 interface EntityVisual {
   e: Entity;
@@ -48,6 +49,7 @@ export class ParkView {
   private unsub: (() => void)[] = [];
   time = 0;
   private hAt: ((cx: number, cz: number) => number) | null = null;
+  grass: GrassSystem;
 
   constructor(public sim: GameSim, public gfx: Graphics) {
     const p = sim.park;
@@ -60,12 +62,15 @@ export class ParkView {
     this.water.setLevel(w.waterLevel);
     this.terrain.U.uWater.value = w.waterLevel;
     gfx.water = this.water;
+    this.grass = new GrassSystem(w, this.terrain.heightTex);
     this.paths = new PathView(w);
     this.paths.extraConnect = (x, z, d) => this.portalConnect(x, z, d);
     this.paths.buildAll();
     this.root.add(this.terrain.group, this.water.mesh, this.trees.group, this.paths.group, this.fences, this.people.group);
     gfx.scene.add(this.root);
     gfx.reflectionHidden = [this.people.group, this.paths.group, this.fences];
+    this.grass.setLevel(gfx.q.grass, this.root);
+    if (this.grass.mesh) gfx.reflectionHidden.push(this.grass.mesh);
     // gate
     this.gate = buildParkGate(p.name);
     const ent = w.parkEntrance;
@@ -113,6 +118,9 @@ export class ParkView {
   applyQuality(q: QualitySettings) {
     this.trees.setDetail(q.trees, q.foliage);
     this.people.setDetail(q.guestDetail);
+    this.grass.setLevel(q.grass, this.root);
+    this.gfx.reflectionHidden = [this.people.group, this.paths.group, this.fences];
+    if (this.grass.mesh) this.gfx.reflectionHidden.push(this.grass.mesh);
   }
 
   private portalConnect(x: number, z: number, d: number): boolean {
@@ -348,6 +356,26 @@ export class ParkView {
     const winter = yf < 0.15 || yf > 0.92 ? 1 : 0;
     U.uSeason.value.set(1 + autumn * 0.15 - winter * 0.1, 1 - autumn * 0.08 - winter * 0.12, 1 - autumn * 0.25 - winter * 0.05);
     this.trees.setSeason(yf);
+    // grass
+    const S = w.size;
+    this.grass.updateMask((i) => {
+      if (w.pathType[i]) return false;
+      const o = w.occ[i];
+      if (o !== 0) {
+        const e = p.entities.get(o);
+        if (!e || e.kind !== 'tree') return false;
+      }
+      const x = i % S;
+      const z = (i - x) / S;
+      if (w.tileMinH(x, z) < w.waterLevel + 0.45) return false;
+      if (w.tileMaxH(x, z) - w.tileMinH(x, z) > 2) return false;
+      const sf = w.surface[i];
+      if (sf === 1 || sf === 2 || sf === 3) return false;
+      if (p.trackTiles.has(i)) return false;
+      return true;
+    }, w.pathVersion * 7 + w.terrainVersion, p.entities.size);
+    const sunCol = sky.sunColor.clone().multiplyScalar(gfx.sun.intensity * 0.32);
+    this.grass.update(gfx.focus, this.time, wt.wind, sunCol, sky.sunDir.y > 0 ? sky.sunDir : sky.moonDir, gfx.horizon.clone().multiplyScalar(0.75), U.uSeason.value);
     this.trees.update(dt, gfx.camera.position, this.time);
     (this.trees as any).windUniforms;
     // entities

@@ -35,6 +35,7 @@ export class Session {
   private lastMonth = -1;
   slot = 'autosave';
   private touch = new Map<number, { x: number; y: number }>();
+  private touchPan: { x: number; y: number; moved: boolean; e: PointerEvent } | null = null;
   private pinch: { d: number; a: number; cx: number; cy: number } | null = null;
   disposed = false;
   private moneyT = 0;
@@ -268,7 +269,13 @@ export class Session {
         this.touch.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (this.touch.size === 2) {
           this.down = false;
+          this.touchPan = null;
           this.startPinch();
+          return;
+        }
+        if (this.tool === this.defaultTool) {
+          // one finger in inspect mode: drag pans, tap selects
+          this.touchPan = { x: e.clientX, y: e.clientY, moved: false, e };
           return;
         }
       }
@@ -284,10 +291,18 @@ export class Session {
       if (e.pointerType === 'touch' && this.touch.has(e.pointerId)) {
         this.touch.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (this.touch.size === 2) return this.updatePinch();
-        if (this.tool === this.defaultTool && this.down) {
-          // one-finger pan in inspect mode
-          const prev = (e as any).__prev as { x: number; y: number } | undefined;
-          void prev;
+        if (this.touchPan) {
+          const dx = e.clientX - this.touchPan.x;
+          const dy = e.clientY - this.touchPan.y;
+          if (this.touchPan.moved || Math.hypot(dx, dy) > 8) {
+            this.touchPan.moved = true;
+            const s = this.cam.dist * 0.0022;
+            this.cam.pan(-dx * s, -dy * s);
+            this.cam.breakFollow();
+            this.touchPan.x = e.clientX;
+            this.touchPan.y = e.clientY;
+          }
+          return;
         }
       }
       const h = this.pick(e.clientX, e.clientY);
@@ -299,6 +314,12 @@ export class Session {
       if (e.pointerType === 'touch') {
         this.touch.delete(e.pointerId);
         if (this.touch.size < 2) this.pinch = null;
+        if (this.touchPan) {
+          const tp = this.touchPan;
+          this.touchPan = null;
+          if (!tp.moved) this.tool.down(this.pick(e.clientX, e.clientY), e);
+          return;
+        }
       }
       if (e.button !== 0 || !this.down) return;
       this.down = false;
@@ -450,6 +471,14 @@ export class Session {
     }
     const day = 1 - this.gfx.sky.nightFactor;
     this.audio.update(dt, near / 120, day, sim.weather.rain, sim.weather.wind, coaster, this.ui.musicOn);
+    // band organ near running carousels
+    let organ = 0;
+    for (const r of sim.park.rides) {
+      if (r.defId !== 'carousel' || r.phase !== 'running') continue;
+      const d = Math.hypot((r.x + 1.5) * TILE - cam.x, (r.z + 1.5) * TILE - cam.z, cam.y - r.baseH);
+      organ = Math.max(organ, 1 - d / 90);
+    }
+    this.audio.organ(dt, organ);
     // autosave monthly
     const m = sim.park.clock.monthIndex;
     if (m !== this.lastMonth) {

@@ -195,7 +195,8 @@ void terrainSplat() {
       .replace(
         '#include <normal_fragment_maps>',
         'normal = normalize((viewMatrix * vec4(tNw, 0.0)).xyz);',
-      );
+      )
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectSpecular *= 0.3;');
   };
   mat.customProgramCacheKey = () => 'terrain' + (outside ? 'o' : 'i');
   return mat;

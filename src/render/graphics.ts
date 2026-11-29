@@ -125,7 +125,7 @@ export class Graphics {
       this.aoPass = ao;
     }
     if (this.q.bloom) {
-      const b = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.45, 0.55, 0.92);
+      const b = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.36, 0.5, 0.95);
       this.composer.addPass(b);
       this.bloomPass = b;
     }
