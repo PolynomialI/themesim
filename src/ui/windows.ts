@@ -1124,6 +1124,18 @@ export function openCoasterBuilder(ui: GameUI, r: RideEntity) {
         head.append(
           h('div', { style: 'font-size:14px;font-weight:600;color:var(--c-ink-2)', text: `Height ${s.h}m · ${slopeName}${s.bank ? ' · banked ' + (s.bank === 1 ? 'left' : 'right') : ''} · ${t.pieces.length} pieces` }),
           h('div', { style: 'font-size:13.5px;color:var(--c-ink-2);margin-top:4px', text: 'Return to the station at the same height, heading the same way, to close the circuit.' }),
+          h('div', { cls: 'row', style: 'margin-top:8px' }, btn('Auto-complete', () => {
+            const plan = sim.builder.planCompletion(r);
+            if ('error' in plan) return ui.toasts.show(plan.error, 'bad');
+            ui.confirm('Finish the circuit?', `Build ${plan.pieces.length} more pieces back to the station for ${formatMoney(plan.cost)}.`, () => {
+              const err = sim.builder.autoComplete(r);
+              if (err) ui.toasts.show(err, 'bad');
+              else ui.session.audio.play('quest');
+              setGhost(null);
+              updateMarker();
+              ui.wm.wins.get('builder')?.rerender();
+            });
+          }, 'purple small', 'sparkle', 'Find a route back to the station and build it')),
         );
       }
       b.append(head);

@@ -18,25 +18,39 @@ export const BOOST_SPEED = 19;
 export interface CoasterPath {
   samples: TrackSample[];
   length: number;
-  /** per-sample curvature vector dT/ds */
-  curv: THREE.Vector3[];
+  /** riders' position derivatives along the track (first and second, per meter of track) */
+  riderD: THREE.Vector3[];
+  riderDD: THREE.Vector3[];
   /** arc length where station ends (train stops with lead car here) */
   stationEnd: number;
   stationStart: number;
 }
+
+/** height of the riders' heart above the rail (m) */
+const RIDER_HEART = 1.1;
 
 export function buildPath(track: TrackData): CoasterPath | null {
   if (!track.pieces.length) return null;
   const samples = sampleTrack(track, 0.5);
   if (samples.length < 4) return null;
   const length = samples[samples.length - 1].s;
-  const curv: THREE.Vector3[] = [];
-  for (let i = 0; i < samples.length; i++) {
-    const a = samples[Math.max(0, i - 1)];
-    const b = samples[Math.min(samples.length - 1, i + 1)];
-    const ds = Math.max(1e-3, b.s - a.s);
-    curv.push(b.t.clone().sub(a.t).divideScalar(ds));
+  // G-forces are felt at the riders' heart, about a meter above the rail: rolls that twist
+  // the rail around the riders barely move them
+  const n = samples.length;
+  const q = samples.map((s) => s.p.clone().addScaledVector(s.heartUp ?? s.up, RIDER_HEART));
+  const riderD: THREE.Vector3[] = [];
+  const dd: THREE.Vector3[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - 1);
+    const b = Math.min(n - 1, i + 1);
+    const h1 = Math.max(1e-3, samples[i].s - samples[a].s);
+    const h2 = Math.max(1e-3, samples[b].s - samples[i].s);
+    riderD.push(q[b].clone().sub(q[a]).divideScalar(h1 + h2));
+    if (a === i || b === i) dd.push(new THREE.Vector3());
+    else dd.push(q[b].clone().sub(q[i]).divideScalar(h2).sub(q[i].clone().sub(q[a]).divideScalar(h1)).multiplyScalar(2 / (h1 + h2)));
   }
+  // light smoothing (1.5 m window) to keep sampling noise out of the ratings
+  const riderDD = dd.map((v, i) => v.clone().add(dd[Math.max(0, i - 1)]).add(dd[Math.min(n - 1, i + 1)]).divideScalar(3));
   // station: contiguous station pieces starting at piece 0
   let stEnd = 0;
   let stStart = 0;
@@ -50,7 +64,7 @@ export function buildPath(track: TrackData): CoasterPath | null {
       stEnd = s.s;
     } else if (found) break;
   }
-  return { samples, length, curv, stationEnd: stEnd, stationStart: stStart };
+  return { samples, length, riderD, riderDD, stationEnd: stEnd, stationStart: stStart };
 }
 
 /** Index of sample at or before arc length s (path is closed so s wraps) */
@@ -161,13 +175,13 @@ export interface TestResult {
 export function gForces(path: CoasterPath, s: number, v: number, at: number): { vg: number; lg: number } {
   const i = sampleIndex(path, s);
   const smp = path.samples[i];
-  const k = path.curv[i];
-  // acceleration of rider in world
-  const acc = _p.copy(k).multiplyScalar(v * v).addScaledVector(smp.t, at);
+  // acceleration of the rider in the world
+  const acc = _p.copy(path.riderDD[i]).multiplyScalar(v * v).addScaledVector(path.riderD[i], at);
   // specific force = acc - gravity
   acc.y += G;
-  const side = _u.crossVectors(smp.t, smp.up).normalize();
-  return { vg: acc.dot(smp.up) / G, lg: Math.abs(acc.dot(side)) / G };
+  const up = smp.heartUp ?? smp.up;
+  const side = _u.crossVectors(smp.t, up).normalize();
+  return { vg: acc.dot(up) / G, lg: Math.abs(acc.dot(side)) / G };
 }
 
 export function testRun(track: TrackData, style: CoasterStyle, cars: number, groundAt: (x: number, z: number) => number, sceneryBonus = 0): TestResult {

@@ -253,7 +253,7 @@ export const UNLOCK_LEVEL: Record<string, number> = {
   tree_cherry: 6, statue_hero: 6, barrels: 7, pumpkins: 7, fountain: 8, gazebo: 9, statue_globe: 10,
   clocktower: 10, tiki: 11, rocket: 12, goldstatue: 6, archway: 4, crystalfountain: 12,
   // track features
-  feature_loop: 14, feature_booster: 15, feature_helix: 10, feature_banked: 8, feature_steep: 10, feature_corkscrew: 17,
+  feature_loop: 14, feature_booster: 15, feature_helix: 10, feature_banked: 8, feature_steep: 10, feature_roll: 17,
   // park features
   feature_fireworks: 9,
 };
@@ -261,7 +261,7 @@ export const UNLOCK_LEVEL: Record<string, number> = {
 /** Unlockable features that aren't buildable objects (shown on level-up and in the progress window) */
 export const FEATURE_NAMES: Record<string, string> = {
   feature_banked: 'Banked turns', feature_helix: 'Helix track', feature_steep: 'Steep drops', feature_loop: 'Vertical loops',
-  feature_booster: 'Launch boosters', feature_corkscrew: 'Corkscrews', feature_fireworks: 'Fireworks shows',
+  feature_booster: 'Launch boosters', feature_roll: 'Zero-G rolls', feature_fireworks: 'Fireworks shows',
 };
 
 // ------------------------------------------------------------------ upgrades

@@ -391,13 +391,13 @@ export class CoasterView {
       const next = pts[Math.min(pts.length - 1, i + 1)].p;
       const t = next.clone().sub(prev).normalize();
       const up = new THREE.Vector3(0, 1, 0).sub(t.clone().multiplyScalar(t.y)).normalize();
-      if (pd.inversion) {
+      if (pd.inversion && !pd.heartline) {
         // approximate loop frame: rotate around side axis
         const sideAxis = new THREE.Vector3().crossVectors(t, new THREE.Vector3(0, 1, 0));
         const a = (i / (pts.length - 1)) * Math.PI * 2;
         up.set(0, 1, 0).applyAxisAngle(sideAxis.lengthSq() > 0.01 ? sideAxis.normalize() : new THREE.Vector3(1, 0, 0), -a);
       }
-      if (p.roll) up.applyAxisAngle(t, -p.roll);
+      if (p.roll) up.applyAxisAngle(t, p.roll);
       return { p: p.p, t, up, s: i * 0.4, piece: 0, chain: false };
     });
     const mat = new THREE.MeshBasicMaterial({ color: ok ? 0x7fd8ff : 0xff5050, transparent: true, opacity: 0.55, depthWrite: false });

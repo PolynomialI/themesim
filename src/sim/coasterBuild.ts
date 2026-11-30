@@ -8,7 +8,7 @@ import { COASTER, COASTER_RIDE_DEFS, UNLOCK_LEVEL } from '../data/defs';
 import { PIECE, PieceDef, TrackState, nextState, statesEqual, compatible, pieceEnvelope, trackStates, PIECES } from './track';
 import { RideEntity } from './entities';
 import { DX, DZ } from '../util/math';
-import { CAR_SPACING } from './coaster';
+import { CAR_SPACING, BRAKE_SPEED } from './coaster';
 
 export interface PieceCheck {
   ok: boolean;
@@ -117,7 +117,7 @@ export class CoasterBuilder {
       if (!w.isOwned(tx, tz)) return { ok: false, reason: 'You don\'t own this land', cost };
       const ground = w.tileMaxH(tx, tz);
       if (lo + 0.5 < ground - 0.2 && !pd.inversion) return { ok: false, reason: 'Track would go underground', cost };
-      if (pd.inversion && lo < ground - 0.5) return { ok: false, reason: 'Loop would hit the ground. Raise the track.', cost };
+      if (pd.inversion && lo < ground - 0.5) return { ok: false, reason: `${pd.heartline ? 'The roll' : 'The loop'} would hit the ground. Raise the track.`, cost };
       const occ = w.occ[i];
       if (occ !== 0 && occ !== r.id) return { ok: false, reason: 'Something is in the way', cost };
       if (w.pathType[i]) {
@@ -203,6 +203,207 @@ export class CoasterBuilder {
     pc.chain = chain && !!pd.liftable;
     r.ratings.measured = false;
     this.park.events.emit('entityChanged', r);
+  }
+
+  /**
+   * Find pieces that lead from the end of an unfinished track back into the station.
+   * Weighted A* over track states using plain track (straights, turns, gentle slopes and the
+   * transitions needed to level out), with the same clearance rules as manual building and
+   * self-collision against both the built track and the planned route.
+   */
+  planCompletion(r: RideEntity, maxNodes = 40000): { pieces: string[]; cost: number } | { error: string } {
+    const t = r.track!;
+    if (t.complete) return { error: 'The circuit is already complete.' };
+    const p = this.park;
+    const w = p.world;
+    const style = COASTER.get(r.styleId!)!;
+    const goal = t.start;
+    const start = this.endState(r);
+    // trains enter the station level, from the tile behind it: that tile must be usable
+    const bx = goal.x - DX[goal.dir];
+    const bz = goal.z - DZ[goal.dir];
+    if (!w.inBounds(bx, bz) || !w.isOwned(bx, bz)) return { error: 'Trains can\'t reach the station: the land behind it isn\'t yours. Buy it or move the station.' };
+    const bi = w.idx(bx, bz);
+    if (w.pathType[bi] && goal.h - 0.6 < w.pathH[bi] + (w.pathSlope[bi] >= 0 ? 1 : 0) + 2.6) return { error: 'Trains can\'t reach the station: a path runs right behind it. Move the path back a tile.' };
+    if (w.occ[bi] && w.occ[bi] !== r.id) return { error: 'Trains can\'t reach the station: something is built right behind it.' };
+    const basic = new Set(['straight', 'turnS_L', 'turnS_R', 'turnM_L', 'turnM_R', 'turnL_L', 'turnL_R', 'flat_up25', 'up25', 'up25_flat', 'flat_down25', 'down25', 'down25_flat']);
+    const candidates = PIECES.filter((pd) => pd.id !== 'station' && !pd.flag && !pd.inversion && !pd.id.startsWith('helix') && !(pd.steep && !style.steep) && this.featureUnlocked(pd.feature));
+    const brakes = PIECE.get('brakes')!;
+    const piecesFor = (s: TrackState) => {
+      const out = candidates.filter((pd) => compatible(s, pd) && (basic.has(pd.id) || s.slope !== 0 || s.bank !== 0) && !(s.bank === 0 && pd.bankOut !== 0));
+      // a brake run on level track at station height slows trains before the turns home
+      if (s.slope === 0 && s.bank === 0 && Math.abs(s.h - goal.h) < 0.01) out.push(brakes);
+      return out;
+    };
+    const costOf = (pd: PieceDef) => style.costPerPiece * (pd.length > 8 ? Math.ceil(pd.length / 6) : 1);
+    // envelopes of the built track, tagged with piece index. The same exclusions as manual
+    // building apply: the two pieces just before a new piece may touch it, and the closing
+    // piece may touch the first two (station) pieces.
+    const states = trackStates(t);
+    const built = new Map<number, [number, number, number][]>();
+    const n = t.pieces.length;
+    for (let k = 0; k < n; k++) {
+      for (const [key, [lo, hi]] of pieceEnvelope(states[k], PIECE.get(t.pieces[k].type)!)) {
+        const a = built.get(key) ?? [];
+        a.push([lo, hi, k]);
+        built.set(key, a);
+      }
+    }
+    // why candidate pieces were rejected (the commonest reason explains a failed search)
+    const blocked: Record<string, number> = {};
+    const no = (why: string) => {
+      blocked[why] = (blocked[why] ?? 0) + 1;
+      return false;
+    };
+    /** @param depth planned pieces before this one; @param closing this piece closes the circuit */
+    const worldOk = (env: Map<number, [number, number, number, number]>, depth: number, closing: boolean): boolean => {
+      const lastBuilt = n + depth - 2; // built pieces at or after this index are "just before"
+      for (const [key, [lo, hi, tx, tz]] of env) {
+        if (!w.inBounds(tx, tz) || !w.isOwned(tx, tz)) return no('land');
+        const i = w.idx(tx, tz);
+        if (lo + 0.5 < w.tileMaxH(tx, tz) - 0.2) return no('ground');
+        const occ = w.occ[i];
+        if (occ !== 0 && occ !== r.id) return no('things');
+        if (w.pathType[i] && lo < w.pathH[i] + (w.pathSlope[i] >= 0 ? 1 : 0) + 2.6) return no('paths');
+        const others = p.trackTiles.get(i);
+        if (others) for (const o of others) if (o.rideId !== r.id && lo < o.hi && hi > o.lo) return no('tracks');
+        const own = built.get(key);
+        if (own)
+          for (const [olo, ohi, k] of own) {
+            if (k >= lastBuilt || (closing && k < 2)) continue;
+            if (lo < ohi - 0.4 && hi > olo + 0.4) return no('self');
+          }
+      }
+      return true;
+    };
+    interface Node {
+      s: TrackState;
+      pd: PieceDef | null;
+      parent: Node | null;
+      g: number;
+      f: number;
+      depth: number;
+      env: Map<number, [number, number, number, number]> | null;
+      money: number;
+      /** energy height: the train's speed here is about sqrt(2g(eh - h)) */
+      eh: number;
+    }
+    const keyOf = (s: TrackState, eh: number) => `${s.x},${s.z},${Math.round(s.h * 2)},${s.dir},${s.slope},${s.bank},${Math.min(4, Math.round((eh - s.h) / 3))}`;
+    const heur = (s: TrackState) => {
+      const dist = Math.abs(s.x - goal.x) + Math.abs(s.z - goal.z);
+      const climb = Math.abs(s.h - goal.h) / 2;
+      const turns = s.dir === goal.dir ? 0 : ((s.dir - goal.dir) & 3) === 2 ? 2 : 1;
+      return Math.max(dist, climb) + turns * 1.5 + Math.abs(s.slope) + (s.bank ? 1 : 0);
+    };
+    // binary min-heap on f
+    const heap: Node[] = [];
+    const push = (nd: Node) => {
+      heap.push(nd);
+      let i = heap.length - 1;
+      while (i > 0) {
+        const up = (i - 1) >> 1;
+        if (heap[up].f <= heap[i].f) break;
+        [heap[up], heap[i]] = [heap[i], heap[up]];
+        i = up;
+      }
+    };
+    const pop = (): Node => {
+      const top = heap[0];
+      const last = heap.pop()!;
+      if (heap.length) {
+        heap[0] = last;
+        let i = 0;
+        for (;;) {
+          const l = i * 2 + 1;
+          const rt = l + 1;
+          let m = i;
+          if (l < heap.length && heap[l].f < heap[m].f) m = l;
+          if (rt < heap.length && heap[rt].f < heap[m].f) m = rt;
+          if (m === i) break;
+          [heap[m], heap[i]] = [heap[i], heap[m]];
+          i = m;
+        }
+      }
+      return top;
+    };
+    const WEIGHT = 1.6;
+    // trains reach the gap with the energy of the highest point they rolled down from
+    const eh0 = Math.max(start.h, ...states.map((st) => st.h));
+    push({ s: start, pd: null, parent: null, g: 0, f: heur(start) * WEIGHT, depth: 0, env: null, money: 0, eh: eh0 });
+    const seen = new Map<string, number>();
+    let expanded = 0;
+    while (heap.length && expanded < maxNodes) {
+      const cur = pop();
+      if (cur.pd && statesEqual(cur.s, goal)) {
+        const out: string[] = [];
+        for (let nd: Node | null = cur; nd && nd.pd; nd = nd.parent) out.push(nd.pd.id);
+        out.reverse();
+        if (!p.finance.canAfford(cur.money)) return { error: `Completing the circuit needs ${out.length} pieces costing $${Math.round(cur.money).toLocaleString()}.` };
+        // brake the train on the first level straight after the last descent, so it takes
+        // the turns into the station gently
+        let lastDrop = -1;
+        out.forEach((id, i) => { if (PIECE.get(id)!.slopeIn < 0) lastDrop = i; });
+        const brakeAt = lastDrop >= 0 && !out.includes('brakes') ? out.findIndex((id, i) => i > lastDrop && id === 'straight') : -1;
+        if (brakeAt >= 0) out[brakeAt] = 'brakes';
+        return { pieces: out, cost: cur.money };
+      }
+      expanded++;
+      if (cur.depth >= 48) continue;
+      for (const pd of piecesFor(cur.s)) {
+        const end = nextState(cur.s, pd);
+        if (end.h < 0.5 || end.h > 80) continue;
+        // tight turns are rough at speed: prefer wider ones when there is room
+        const g = cur.g + pd.length / 4 + (pd.radius === 2 ? 2.5 : pd.radius === 6 ? 0.6 : 0) - (pd === brakes ? 0.3 : 0);
+        const eh = pd === brakes ? end.h + (BRAKE_SPEED * BRAKE_SPEED) / (2 * 9.8) : Math.max(cur.eh, end.h);
+        const k = keyOf(end, eh);
+        if ((seen.get(k) ?? Infinity) <= g) continue;
+        // speed check: unbanked turns taken faster than ~2 g sideways are not allowed
+        const v2 = 2 * 9.8 * Math.max(0, cur.eh - Math.min(cur.s.h, end.h)) * 0.85;
+        if (pd.radius && !pd.bankIn && v2 / pd.radius / 9.8 > 2) {
+          no('speed');
+          continue;
+        }
+        const env = pieceEnvelope(cur.s, pd);
+        if (!worldOk(env, cur.depth, statesEqual(end, goal))) continue;
+        // the planned route must not cross itself (the two pieces it follows may touch it,
+        // as in manual building)
+        let clash = false;
+        for (let a: Node | null = cur.parent?.parent ?? null; a && a.env && !clash; a = a.parent) {
+          for (const [ek, [lo, hi]] of env) {
+            const o = a.env.get(ek);
+            if (o && lo < o[1] - 0.4 && hi > o[0] + 0.4) {
+              clash = true;
+              break;
+            }
+          }
+        }
+        if (clash) {
+          no('self');
+          continue;
+        }
+        seen.set(k, g);
+        push({ s: end, pd, parent: cur, g, f: g + heur(end) * WEIGHT, depth: cur.depth + 1, env, money: cur.money + costOf(pd), eh });
+      }
+    }
+    const worst = Object.entries(blocked).sort((a, b) => b[1] - a[1])[0]?.[0];
+    const hint: Record<string, string> = {
+      land: ' The route needs land you don\'t own yet.',
+      ground: ' The ground is in the way; raise the track.',
+      things: ' Scenery or buildings are in the way.',
+      paths: ' Paths underneath need more headroom.',
+      tracks: ' Another ride\'s track is in the way.',
+      self: ' The track keeps running into itself.',
+      speed: ' Trains would be going too fast for the turns; add brakes or more room.',
+    };
+    return { error: 'No route back to the station was found.' + (worst ? hint[worst] : '') + ' Head roughly toward the station and try again.', blocked } as { error: string };
+  }
+
+  /** Plan and build the rest of the circuit. Returns an error message or null. */
+  autoComplete(r: RideEntity): string | null {
+    const plan = this.planCompletion(r);
+    if ('error' in plan) return plan.error;
+    for (const id of plan.pieces) if (!this.addPiece(r, id, false)) return 'Building stopped part way. Try again from here.';
+    return null;
   }
 
   /** Pieces that fit at the end of the track (for the builder UI) */

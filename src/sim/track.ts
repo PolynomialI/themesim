@@ -42,6 +42,8 @@ export interface PieceDef {
   radius?: number;
   steep?: boolean;
   inversion?: boolean;
+  /** riders' up follows the piece roll around their heartline (zero-g rolls) */
+  heartline?: boolean;
   liftable?: boolean;
   flag?: PieceFlag;
   feature?: string; // unlock feature key
@@ -205,6 +207,41 @@ function loopPiece(id: string, name: string, dirSign: 1 | -1): PieceDef {
   };
 }
 
+function zeroGRoll(id: string, name: string, dirSign: 1 | -1): PieceDef {
+  // A 360° roll around the riders' heartline over a small hump, 4 tiles long. Riders stay on
+  // an almost straight line while the rail twists around them, so the roll is smooth and floaty.
+  const len = 4 * L;
+  const H = 1.1; // heart height above the rail
+  const A = 1.0; // hump height of the heartline (about weightless at 13 m/s)
+  return {
+    id,
+    name,
+    group: 'special',
+    slopeIn: 0,
+    slopeOut: 0,
+    bankIn: 0,
+    bankOut: 0,
+    fwd: 4,
+    right: 0,
+    dh: 0,
+    turn: 0,
+    inversion: true,
+    heartline: true,
+    feature: 'feature_roll',
+    length: len + 2,
+    curve: (t, o) => {
+      const e = t * t * t * (t * (t * 6 - 15) + 10);
+      const th = e * Math.PI * 2;
+      const heart = H + (A * (1 - Math.cos(Math.PI * 2 * t))) / 2;
+      o.u = t * len;
+      // the rail sits H below the riders' heart, rotated by the roll
+      o.v = dirSign * H * Math.sin(th);
+      o.y = heart - H * Math.cos(th);
+      o.roll = -dirSign * th;
+    },
+  };
+}
+
 export const PIECES: PieceDef[] = [
   slopePiece('straight', 'Straight', 0, 0, 0),
   slopePiece('station', 'Station', 0, 0, 0, { flag: 'station', group: 'special' }),
@@ -243,6 +280,8 @@ export const PIECES: PieceDef[] = [
   helix('helixDown_R', 'Helix Down Right', 1, false),
   loopPiece('loop_L', 'Vertical Loop (left)', -1),
   loopPiece('loop_R', 'Vertical Loop (right)', 1),
+  zeroGRoll('roll_L', 'Zero-G Roll (left)', -1),
+  zeroGRoll('roll_R', 'Zero-G Roll (right)', 1),
 ];
 
 export const PIECE = new Map(PIECES.map((p) => [p.id, p]));
@@ -312,6 +351,8 @@ export interface TrackSample {
   p: THREE.Vector3;
   t: THREE.Vector3; // tangent
   up: THREE.Vector3; // track up (including bank)
+  /** heartline rolls: riders' up rolled around the roll axis (keeps their heart on the axis) */
+  heartUp?: THREE.Vector3;
   s: number; // arc length from track start
   piece: number;
   flag?: PieceFlag;
@@ -361,15 +402,19 @@ export function sampleTrack(t: TrackData, step = 0.5): TrackSample[] {
       if (up.lengthSq() < 1e-6) up.set(0, 1, 0);
       up.normalize();
       prevUp = up.clone();
-      // for non-inverting pieces, re-align with world up to avoid drift
-      if (!pd.inversion) {
+      // for non-inverting pieces (and heartline rolls, whose roll is explicit), re-align with
+      // world up to avoid drift
+      if (!pd.inversion || pd.heartline) {
         const wu = new THREE.Vector3(0, 1, 0).sub(T.clone().multiplyScalar(T.y)).normalize();
         if (wu.lengthSq() > 0.5) prevUp.copy(wu);
       }
       const finalUp = prevUp.clone();
-      if (pts[k].roll !== 0) finalUp.applyAxisAngle(T, -pts[k].roll);
+      // positive roll tilts the riders' up toward the right (into a right-hand turn)
+      if (pts[k].roll !== 0) finalUp.applyAxisAngle(T, pts[k].roll);
       if (samples.length) acc += P.distanceTo(samples[samples.length - 1].p);
-      samples.push({ p: P.clone(), t: T, up: finalUp, s: acc, piece: i, flag: pd.flag, chain: !!t.pieces[i].chain });
+      let heartUp: THREE.Vector3 | undefined;
+      if (pd.heartline) heartUp = new THREE.Vector3(0, 1, 0).applyAxisAngle(new THREE.Vector3(DX[st.dir], 0, DZ[st.dir]), pts[k].roll);
+      samples.push({ p: P.clone(), t: T, up: finalUp, heartUp, s: acc, piece: i, flag: pd.flag, chain: !!t.pieces[i].chain });
     }
     st = nextState(st, pd);
   }
@@ -387,7 +432,7 @@ export function pieceEnvelope(s: TrackState, p: PieceDef): Map<number, [number, 
       const tz = Math.floor((P.z + oz) / TILE);
       const key = tz * 4096 + tx;
       const lo = P.y - (p.inversion ? 3.2 : 0.6);
-      const hi = P.y + (p.inversion ? 1 : 3.2);
+      const hi = P.y + (p.inversion && !p.heartline ? 1 : 3.2);
       const e = m.get(key);
       if (!e) m.set(key, [lo, hi, tx, tz]);
       else {
