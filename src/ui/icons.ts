@@ -99,6 +99,7 @@ const P: Record<string, string> = {
   gate2: '<path d="M4 21V8h16v13" fill="none" stroke="currentColor" stroke-width="2"/>',
   level: '<path d="M12 2l3 6 6.5 1-4.7 4.6 1.1 6.4L12 17l-5.9 3 1.1-6.4L2.5 9 9 8z" fill="#7a5af8" stroke="#4a2ac8" stroke-width="1.2"/>',
   crown: '<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z" fill="#ffcf3f" stroke="#c98a10" stroke-width="1.3" stroke-linejoin="round"/>',
+  tv: '<rect x="2.5" y="5" width="19" height="13" rx="2.5" fill="#2a3448"/><rect x="4.5" y="7" width="15" height="9" rx="1" fill="#5ab8f0"/><path d="M8 21h8M12 18v3" stroke="#2a3448" stroke-width="1.8" stroke-linecap="round"/><path d="M8 13l3-3 2 2 3-3" stroke="#fff" stroke-width="1.4" fill="none"/>',
   bolt: '<path d="M13 2L4 14h6l-1 8 9-12h-6z" fill="#ffd23a" stroke="#c98a10" stroke-width="1.2" stroke-linejoin="round"/>',
   feather: '<path d="M20 4c-8 0-14 6-14 14l-2 2M6 18c6 0 11-5 12-11" fill="none" stroke="#5ab8f0" stroke-width="2" stroke-linecap="round"/>',
   ghost: '<path d="M5 21V11a7 7 0 0 1 14 0v10l-2.3-2-2.4 2-2.3-2-2.3 2-2.4-2z" fill="#eef0ff" stroke="#8a8ab0" stroke-width="1.3"/><circle cx="9.5" cy="11" r="1.4" fill="#333"/><circle cx="14.5" cy="11" r="1.4" fill="#333"/>',

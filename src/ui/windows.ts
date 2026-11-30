@@ -7,8 +7,9 @@ import { h, ic, btn, bar, kv, toggle, stepper } from './dom';
 import { icon } from './icons';
 import { portraitSVG } from './portraits';
 import { formatMoney, formatNum, clamp } from '../util/math';
-import { def, RideDef, ShopDef, ITEMS, STAFF, StaffType, COASTER, SceneryDef, unlockLevel, ALL_DEFS, UNLOCK_LEVEL, COASTERS } from '../data/defs';
-import { Entity, RideEntity, ShopEntity } from '../sim/entities';
+import { def, RideDef, ShopDef, ITEMS, STAFF, StaffType, COASTER, SceneryDef, unlockLevel, ALL_DEFS, UNLOCK_LEVEL, COASTERS, FEATURE_NAMES, RIDE_UPGRADES, SHOP_UPGRADES, UpgradeDef } from '../data/defs';
+import { Entity, RideEntity, ShopEntity, hasUpgrade } from '../sim/entities';
+import { FIREWORKS_COST } from '../sim/fireworks';
 import { Finance, INCOME_CATS, EXPENSE_CATS, CAT_LABEL } from '../sim/finance';
 import { CAMPAIGN_TYPES } from '../sim/management';
 import { WEATHER_LABEL } from '../sim/weather';
@@ -17,6 +18,7 @@ import { Guest, ThoughtKind, SHIRT_COLORS } from '../sim/guests';
 import { PIECE, PIECES, PieceDef, nextState } from '../sim/track';
 import { CoasterView } from '../render/coasterview';
 import { PortalTool, PatrolTool } from '../game/tools';
+import { FLAT_RIDE_PAINT, PAINT_PRESETS, hexCss } from '../render/models/rides';
 import { PRESETS, applyPreset, saveQuality, QualitySettings } from '../render/quality';
 import { saveGame, listSaves, loadGame, deleteSave, exportSave, importSave } from '../game/saves';
 import { ActiveQuest } from '../sim/progression';
@@ -117,6 +119,8 @@ function thoughtText(ui: GameUI, k: ThoughtKind, ref: number): { text: string; i
     night: ['It\'s getting late.', 'moon'],
     vandal: ['This place is rubbish! *smash*', 'frown'],
     clean: ['Such a clean park!', 'broom'],
+    ride_storm: [`${n} is closed until the storm passes.`, 'storm'],
+    fireworks: ['Wow, what a fireworks show!', 'sparkle'],
   };
   const [text, iconName] = T[k] ?? ['...', 'info'];
   return { text, icon: iconName };
@@ -135,9 +139,9 @@ export function openEntity(ui: GameUI, e: Entity) {
     color: '#46c46a',
     width: 300,
     render: (b) => {
-      b.append(h('div', { cls: 'sec' }, h('div', { style: 'font-size:12.5px;font-weight:600;color:var(--c-ink-2)', text: d.desc }), kv('Scenery value', String(d.sceneryValue)), kv('Refund if removed', formatMoney(Math.round(e.value * 0.5)))));
+      b.append(h('div', { cls: 'sec' }, h('div', { style: 'font-size:14px;font-weight:600;color:var(--c-ink-2)', text: d.desc }), kv('Scenery value', String(d.sceneryValue)), kv('Refund if removed', formatMoney(Math.round(e.value * 0.5)))));
       const water = ui.sim.scenery.water.get(e.id);
-      if (water !== undefined) b.append(h('div', { cls: 'sec' }, h('h4', {}, ic('water', 16), 'Watering'), bar(water / 100, water < 30 ? 'red' : 'blue'), h('div', { style: 'font-size:11.5px;margin-top:4px;color:var(--c-ink-2)', text: water < 30 ? 'Wilting! Handymen water gardens next to paths.' : 'Healthy' })));
+      if (water !== undefined) b.append(h('div', { cls: 'sec' }, h('h4', {}, ic('water', 16), 'Watering'), bar(water / 100, water < 30 ? 'red' : 'blue'), h('div', { style: 'font-size:14.5px;margin-top:4px;color:var(--c-ink-2)', text: water < 30 ? 'Wilting! Handymen water gardens next to paths.' : 'Healthy' })));
       b.append(h('div', { cls: 'row' }, btn('Remove', () => { ui.sim.park.removeEntity(e.id); ui.wm.close('ent:' + e.id); }, 'red small', 'bulldoze')));
     },
   });
@@ -154,12 +158,13 @@ export function openRide(ui: GameUI, id: number) {
     title: r0.name,
     icon: tracked ? 'coaster' : def(r0.defId).icon,
     color: tracked ? COLORS.coaster : COLORS.ride,
-    width: 400,
+    width: 440,
     refresh: 1,
     tabs: [
       { id: 'main', label: 'Overview', icon: 'ride' },
       { id: 'stats', label: 'Stats', icon: 'chart' },
       { id: 'settings', label: 'Settings', icon: 'gear' },
+      { id: 'upgrades', label: 'Upgrades', icon: 'bolt' },
     ],
     render: (b, tab) => {
       const r = sim.park.entities.get(id) as RideEntity | undefined;
@@ -170,8 +175,9 @@ export function openRide(ui: GameUI, id: number) {
       const d = def(r.defId) as RideDef;
       const st = r.stats;
       if (tab === 'main') {
-        const statusTxt = { open: 'Open', closed: 'Closed', testing: 'Testing', broken: 'Broken down' }[r.status];
-        const status = h('span', { cls: 'status-pill ' + r.status, html: icon(r.status === 'open' ? 'check' : r.status === 'broken' ? 'wrench' : r.status === 'testing' ? 'test' : 'pause', 14) });
+        const held = r.status === 'open' && r.weatherHold;
+        const statusTxt = held ? 'Paused for storm' : { open: 'Open', closed: 'Closed', testing: 'Testing', broken: 'Broken down' }[r.status];
+        const status = h('span', { cls: 'status-pill ' + (held ? 'testing' : r.status), html: icon(held ? 'storm' : r.status === 'open' ? 'check' : r.status === 'broken' ? 'wrench' : r.status === 'testing' ? 'test' : 'pause', 14) });
         status.append(statusTxt);
         const ctl = h('div', { cls: 'row' });
         if (r.status !== 'open')
@@ -196,7 +202,7 @@ export function openRide(ui: GameUI, id: number) {
         for (const [label, v, col] of [['Excitement', rt.excitement, '#3aa8ff'], ['Intensity', rt.intensity, '#ff9a3a'], ['Nausea', rt.nausea, '#46c46a']] as [string, number, string][]) {
           rat.append(h('div', {}, h('div', { cls: 'n', style: `color:${col}`, text: rt.measured ? v.toFixed(2) : '?' }), h('div', { cls: 'l', text: label }), h('div', { cls: 'w', text: rt.measured ? ratingWord(v) : 'Not tested' })));
         }
-        b.append(h('div', { cls: 'sec' }, h('h4', {}, ic('star', 16), 'Ratings'), rat, r.themeBonus > 0.05 ? h('div', { style: 'font-size:11.5px;margin-top:6px;color:var(--c-grass-d);font-weight:700', text: `+${r.themeBonus.toFixed(2)} excitement from nearby scenery` }) : null));
+        b.append(h('div', { cls: 'sec' }, h('h4', {}, ic('star', 16), 'Ratings'), rat, r.themeBonus > 0.05 ? h('div', { style: 'font-size:14.5px;margin-top:6px;color:var(--c-grass-d);font-weight:700', text: `+${r.themeBonus.toFixed(2)} excitement from nearby scenery` }) : null));
         const q = sim.park.nav.queues.get(r.id);
         const cap = Math.max(1, d.capacity * (r.trains ?? 1));
         const wait = Math.round((r.queue.length / cap) * (d.cycle + 20) / 60 * 10) / 10;
@@ -221,6 +227,8 @@ export function openRide(ui: GameUI, id: number) {
           ),
         );
         if (!r.entrance || !r.exit) b.append(h('div', { cls: 'sec', style: 'background:#fff3d6' }, h('div', { style: 'font-weight:700', text: 'This ride needs an entrance and an exit.' })));
+      } else if (tab === 'upgrades') {
+        b.append(upgradeSection(ui, r, RIDE_UPGRADES, () => ui.wm.wins.get('ride:' + id)?.rerender()));
       } else if (tab === 'stats') {
         b.append(
           h('div', { cls: 'sec' },
@@ -261,7 +269,7 @@ export function openRide(ui: GameUI, id: number) {
         b.append(
           h('div', { cls: 'sec' },
             h('h4', {}, ic('coin', 16), 'Ticket price'),
-            h('div', { cls: 'row spread' }, stepper(() => formatMoney(r.price, true), () => (r.price = Math.max(0, Math.round((r.price - 0.25) * 4) / 4)), () => (r.price = Math.min(20, Math.round((r.price + 0.25) * 4) / 4))), h('span', { style: 'font-size:11.5px;color:var(--c-ink-2);font-weight:600', text: `Guests pay up to about ${formatMoney(0.6 + r.ratings.excitement * 0.75, true)}` })),
+            h('div', { cls: 'row spread' }, stepper(() => formatMoney(r.price, true), () => (r.price = Math.max(0, Math.round((r.price - 0.25) * 4) / 4)), () => (r.price = Math.min(20, Math.round((r.price + 0.25) * 4) / 4))), h('span', { style: 'font-size:14.5px;color:var(--c-ink-2);font-weight:600', text: `Guests pay up to about ${formatMoney(0.6 + r.ratings.excitement * 0.75, true)}` })),
           ),
           h('div', { cls: 'sec' },
             h('h4', {}, ic('queue', 16), 'Operation'),
@@ -278,17 +286,19 @@ export function openRide(ui: GameUI, id: number) {
               h('div', { cls: 'row spread', style: 'margin-top:8px' }, 'Cars per train', stepper(() => String(r.carsPerTrain), () => { r.carsPerTrain = Math.max(2, (r.carsPerTrain ?? 4) - 1); r.ratings.measured = false; sim.rides.resetCoaster(r); sim.park.events.emit('entityChanged', r); }, () => { const max = Math.min(style.maxCars, Math.floor((sim.builder.stationTiles(r).length * 4 - 1) / 2.6)); r.carsPerTrain = Math.min(max, (r.carsPerTrain ?? 4) + 1); r.ratings.measured = false; sim.rides.resetCoaster(r); sim.park.events.emit('entityChanged', r); })),
             ),
           );
-          const sw = (key: 'a' | 'b' | 'c', label: string, palette: number[]) => {
-            const row = h('div', { cls: 'swatches' });
-            for (const c of palette) {
-              const s = h('div', { cls: 'swatch' + (r.colors[key] === c ? ' on' : ''), style: `background:#${c.toString(16).padStart(6, '0')}` });
-              s.addEventListener('click', () => { r.colors[key] = c; sim.park.events.emit('entityChanged', r); });
-              row.append(s);
-            }
-            return h('div', { style: 'margin-bottom:8px' }, h('div', { style: 'font-size:12px;font-weight:700;margin-bottom:4px', text: label }), row);
-          };
-          const pal = [0xd83a3a, 0x2f6ad8, 0xf2c94c, 0x2fae6a, 0x9b59b6, 0xff7eb6, 0xe67e22, 0xe9e9ee, 0x2a2f3a, 0x9a6a3a];
-          b.append(h('div', { cls: 'sec' }, h('h4', {}, ic('sparkle', 16), 'Colors'), sw('a', 'Track', pal), sw('b', 'Supports', pal), sw('c', 'Trains', pal)));
+          b.append(colorSection(r, () => sim.park.events.emit('entityChanged', r), [
+            { key: 'a', label: 'Track', def: style.railColor, set: true },
+            { key: 'b', label: 'Supports', def: style.supportColor, set: true },
+            { key: 'c', label: 'Trains', def: style.carColor, set: true },
+          ]));
+        } else {
+          const pd = FLAT_RIDE_PAINT[r.defId];
+          if (pd)
+            b.append(colorSection(r, () => sim.park.events.emit('entityChanged', r), [
+              { key: 'a', label: pd.labels[0], def: pd.a },
+              { key: 'b', label: pd.labels[1], def: pd.b },
+              { key: 'c', label: pd.labels[2], def: pd.c, mixed: pd.mixed },
+            ], true));
         }
         b.append(
           h('div', { cls: 'sec' },
@@ -314,6 +324,92 @@ export function openRide(ui: GameUI, id: number) {
   });
 }
 
+const RIDE_SWATCHES = [0xd83a3a, 0xe67e22, 0xf2c94c, 0x2fae6a, 0x1abc9c, 0x8ad0e8, 0x2f6ad8, 0x5a2a8a, 0x9b59b6, 0xff7eb6, 0x9a6a3a, 0xe9e9ee, 0x9aa0a8, 0x2a2f3a];
+const MIXED_BG = 'conic-gradient(#d83a3a,#f2c94c,#2fae6a,#2f6ad8,#9b59b6,#d83a3a)';
+
+interface ColorSlot {
+  key: 'a' | 'b' | 'c';
+  label: string;
+  /** designed color, shown first (value 0 means "use the designed color") */
+  def: number;
+  /** slot paints vehicles in a mixed palette by default */
+  mixed?: boolean;
+  /** coasters store explicit colors instead of 0 */
+  set?: boolean;
+}
+
+/** Ride window color editor: one swatch row per slot, plus optional preset schemes */
+function colorSection(r: RideEntity, changed: () => void, slots: ColorSlot[], presets = false): HTMLElement {
+  const rows: { sl: ColorSlot; row: HTMLElement }[] = [];
+  const cur = (sl: ColorSlot) => (sl.set ? r.colors[sl.key] || sl.def : r.colors[sl.key]);
+  const sync = () => {
+    for (const { sl, row } of rows) for (const s of Array.from(row.children) as HTMLElement[]) s.classList.toggle('on', Number(s.dataset.v) === cur(sl));
+  };
+  const sec = h('div', { cls: 'sec' }, h('h4', {}, ic('sparkle', 16), 'Colors'));
+  if (presets) {
+    const pr = h('div', { cls: 'paint-presets' });
+    for (const ps of PAINT_PRESETS) {
+      const chip = h('button', { cls: 'paint-chip', 'data-tip': `Apply the ${ps.name} scheme` },
+        h('span', { cls: 'pc-dots' }, ...slots.map((sl) => h('i', { style: `background:${ps[sl.key] ? hexCss(ps[sl.key]) : sl.mixed ? MIXED_BG : hexCss(sl.def)}` }))),
+        ps.name,
+      );
+      chip.addEventListener('click', () => {
+        r.colors.a = ps.a;
+        r.colors.b = ps.b;
+        r.colors.c = ps.c;
+        sync();
+        changed();
+        (window as any).__sfx?.('click');
+      });
+      pr.append(chip);
+    }
+    sec.append(pr);
+  }
+  for (const sl of slots) {
+    const row = h('div', { cls: 'swatches' });
+    const mk = (v: number, bg: string, tip: string, extra = '') => {
+      const s = h('div', { cls: 'swatch' + extra, style: `background:${bg}`, 'data-tip': tip });
+      s.dataset.v = String(v);
+      s.addEventListener('click', () => {
+        r.colors[sl.key] = v;
+        sync();
+        changed();
+      });
+      row.append(s);
+    };
+    if (sl.set) mk(sl.def, hexCss(sl.def), 'Original color', ' def');
+    else mk(0, sl.mixed ? MIXED_BG : hexCss(sl.def), sl.mixed ? 'Mixed colors (original)' : 'Original color', ' def');
+    for (const c of RIDE_SWATCHES) if (c !== sl.def) mk(c, hexCss(c), '');
+    rows.push({ sl, row });
+    sec.append(h('div', { style: 'margin-bottom:8px' }, h('div', { style: 'font-size:13.5px;font-weight:700;margin-bottom:4px', text: sl.label }), row));
+  }
+  sync();
+  return sec;
+}
+
+/** List of one-off upgrades with buy buttons */
+function upgradeSection(ui: GameUI, e: RideEntity | ShopEntity, list: UpgradeDef[], changed: () => void): HTMLElement {
+  const p = ui.sim.park;
+  const sec = h('div', { cls: 'sec' }, h('h4', {}, ic('bolt', 16), 'Upgrades'));
+  for (const u of list) {
+    const owned = hasUpgrade(e, u.id);
+    const locked = !p.isUnlocked('upgrade_' + u.id);
+    const cost = p.upgradePrice(e, u);
+    const action = owned
+      ? h('span', { cls: 'status-pill open', html: icon('check', 14) }, 'Installed')
+      : locked
+        ? h('span', { cls: 'status-pill closed', html: icon('lock', 14) }, `Level ${unlockLevel('upgrade_' + u.id)}`)
+        : btn(formatMoney(cost), () => {
+            const err = p.buyUpgrade(e, u);
+            if (err) ui.toasts.show(err, 'bad');
+            else ui.session.audio.play('cash');
+            changed();
+          }, p.finance.canAfford(cost) ? 'green small' : 'ghost small', 'coin');
+    sec.append(h('div', { cls: 'upg' + (owned ? ' owned' : locked ? ' locked' : '') }, ic(u.icon, 34), h('div', { cls: 'main' }, h('div', { cls: 'a', text: u.name }), h('div', { cls: 'b', text: u.desc })), action));
+  }
+  return sec;
+}
+
 export function openShop(ui: GameUI, id: number) {
   const sim = ui.sim;
   const s0 = sim.park.entities.get(id) as ShopEntity;
@@ -324,14 +420,14 @@ export function openShop(ui: GameUI, id: number) {
     title: s0.name,
     icon: def(s0.defId).icon,
     color: COLORS.shop,
-    width: 360,
+    width: 400,
     refresh: 1,
     render: (b) => {
       const s = sim.park.entities.get(id) as ShopEntity | undefined;
       if (!s) return;
       const d = def(s.defId) as ShopDef;
       const head = h('div', { cls: 'row spread' }, h('span', { cls: 'status-pill ' + (s.open ? 'open' : 'closed'), text: s.open ? 'Open' : 'Closed' }), btn(s.open ? 'Close' : 'Open', () => { s.open = !s.open; }, s.open ? 'ghost small' : 'green small', s.open ? 'pause' : 'play'));
-      b.append(h('div', { cls: 'sec' }, head, h('div', { style: 'font-size:12px;color:var(--c-ink-2);font-weight:600;margin-top:8px', text: d.desc })));
+      b.append(h('div', { cls: 'sec' }, head, h('div', { style: 'font-size:13.5px;color:var(--c-ink-2);font-weight:600;margin-top:8px', text: d.desc })));
       if (!d.facility || d.facility === 'toilet') {
         const items = h('div', { cls: 'sec' }, h('h4', {}, ic('sell', 16), d.facility ? 'Price' : 'Menu & prices'));
         for (const it of d.items) {
@@ -339,7 +435,7 @@ export function openShop(ui: GameUI, id: number) {
           if (I.kind === 'service' && it !== 'toilet') continue;
           items.append(
             h('div', { cls: 'row spread', style: 'margin:5px 0' },
-              h('div', {}, h('div', { style: 'font:700 13px var(--display)', text: I.name }), h('div', { style: 'font-size:11px;color:var(--c-ink-2);font-weight:600', text: I.cost ? `Costs ${formatMoney(I.cost, true)} · sold ${formatNum(s.stats.sold[it] ?? 0)}` : `Used ${formatNum(s.stats.sold[it] ?? 0)} times` })),
+              h('div', {}, h('div', { style: 'font:700 15px var(--display)', text: I.name }), h('div', { style: 'font-size:14px;color:var(--c-ink-2);font-weight:600', text: I.cost ? `Costs ${formatMoney(I.cost, true)} · sold ${formatNum(s.stats.sold[it] ?? 0)}` : `Used ${formatNum(s.stats.sold[it] ?? 0)} times` })),
               stepper(() => formatMoney(s.prices[it], true), () => (s.prices[it] = Math.max(0, Math.round((s.prices[it] - 0.1) * 10) / 10)), () => (s.prices[it] = Math.min(30, Math.round((s.prices[it] + 0.1) * 10) / 10))),
             ),
           );
@@ -350,12 +446,13 @@ export function openShop(ui: GameUI, id: number) {
         h('div', { cls: 'sec' },
           h('h4', {}, ic('chart', 16), 'Business'),
           kv('Customers', formatNum(s.stats.customers)),
-          kv('Being served', `${s.serving.length} / ${d.capacity}`),
+          kv('Being served', `${s.serving.length} / ${d.capacity + (hasUpgrade(s, 'kitchen') ? 1 : 0)}`),
           kv('Income this month', formatMoney(s.stats.monthIncome)),
           kv('Profit this month', formatMoney(s.stats.monthProfit), s.stats.monthProfit >= 0 ? 'good' : 'bad'),
           kv('Total income', formatMoney(s.stats.income)),
           kv('Upkeep', formatMoney(d.upkeep) + ' / month'),
         ),
+        ...(d.facility && d.facility !== 'toilet' ? [] : [upgradeSection(ui, s, SHOP_UPGRADES, () => ui.wm.wins.get('shop:' + id)?.rerender())]),
         h('div', { cls: 'row' }, btn('Demolish', () => ui.confirm(`Demolish ${s.name}?`, `You'll get back ${formatMoney(Math.round(s.value * 0.6))}.`, () => { sim.park.removeEntity(s.id); ui.wm.close('shop:' + id); }), 'red small', 'bulldoze')),
       );
     },
@@ -392,7 +489,7 @@ export function openGuest(ui: GameUI, id: number) {
       const activity = guestActivity(ui, g);
       if (tab === 'main') {
         const face = g.happiness > 70 ? 'smile' : g.happiness > 40 ? 'meh' : 'frown';
-        b.append(h('div', { cls: 'sec' }, h('div', { cls: 'row spread' }, h('div', { cls: 'row' }, ic(face, 34), h('div', {}, h('div', { style: 'font:700 15px var(--display)', text: activity }), h('div', { style: 'font-size:11.5px;color:var(--c-ink-2);font-weight:600', text: `${g.child ? 'Child' : 'Adult'} · in park ${Math.round(g.visitT / 60)} min · spent ${formatMoney(g.spent, true)}` }))), btn('', () => ui.session.followGuest(g.id), 'small', 'camera', 'Follow'))));
+        b.append(h('div', { cls: 'sec' }, h('div', { cls: 'row spread' }, h('div', { cls: 'row' }, ic(face, 34), h('div', {}, h('div', { style: 'font:700 15px var(--display)', text: activity }), h('div', { style: 'font-size:14.5px;color:var(--c-ink-2);font-weight:600', text: `${g.child ? 'Child' : 'Adult'} · in park ${Math.round(g.visitT / 60)} min · spent ${formatMoney(g.spent, true)}` }))), btn('', () => ui.session.followGuest(g.id), 'small', 'camera', 'Follow'))));
         const needs = h('div', { cls: 'needs' });
         const row = (label: string, v: number, col: string) => needs.append(h('span', { text: label }), bar(v / 100, col));
         row('Happiness', g.happiness, g.happiness > 60 ? '' : g.happiness > 35 ? 'yellow' : 'red');
@@ -500,7 +597,7 @@ export function openGuestList(ui: GameUI) {
         const list = h('div', { cls: 'list' });
         for (const g of arr) {
           const face = g.happiness > 70 ? 'smile' : g.happiness > 40 ? 'meh' : 'frown';
-          const li = h('div', { cls: 'li' }, ic(face, 26), h('div', { cls: 'main' }, h('div', { cls: 'a', text: g.name }), h('div', { cls: 'b', text: guestActivity(ui, g) })), h('b', { style: 'font-family:var(--display);font-size:12px', text: formatMoney(g.money) }));
+          const li = h('div', { cls: 'li' }, ic(face, 26), h('div', { cls: 'main' }, h('div', { cls: 'a', text: g.name }), h('div', { cls: 'b', text: guestActivity(ui, g) })), h('b', { style: 'font-family:var(--display);font-size:13.5px', text: formatMoney(g.money) }));
           li.addEventListener('click', () => openGuest(ui, g.id));
           list.append(li);
         }
@@ -532,7 +629,7 @@ export function openStaff(ui: GameUI, id: number) {
       ui.wm.wins.get('staff')?.setTitle(s.name);
       const d = STAFF[s.type];
       const taskTxt = { patrol: 'Patrolling', sweep: 'Sweeping a path', empty: 'Emptying a bin', water: 'Watering gardens', repair: 'Repairing a ride', inspect: 'Inspecting a ride', perform: 'Entertaining guests' }[s.task];
-      b.append(h('div', { cls: 'sec' }, h('div', { cls: 'row spread' }, h('div', { cls: 'row' }, ic(d.icon, 30), h('div', {}, h('div', { style: 'font:700 14px var(--display)', text: taskTxt }), h('div', { style: 'font-size:11.5px;color:var(--c-ink-2);font-weight:600', text: `Wage ${formatMoney(d.wage)} / month` }))), btn('', () => ui.session.followStaff(s.id), 'small', 'camera', 'Follow'))));
+      b.append(h('div', { cls: 'sec' }, h('div', { cls: 'row spread' }, h('div', { cls: 'row' }, ic(d.icon, 30), h('div', {}, h('div', { style: 'font:700 15.5px var(--display)', text: taskTxt }), h('div', { style: 'font-size:14.5px;color:var(--c-ink-2);font-weight:600', text: `Wage ${formatMoney(d.wage)} / month` }))), btn('', () => ui.session.followStaff(s.id), 'small', 'camera', 'Follow'))));
       const st = s.stats;
       const stats = h('div', { cls: 'sec' }, h('h4', {}, ic('chart', 16), 'Work done'));
       if (s.type === 'handyman') stats.append(kv('Litter swept', formatNum(st.swept)), kv('Bins emptied', formatNum(st.emptied)), kv('Gardens watered', formatNum(st.watered)));
@@ -560,7 +657,7 @@ export function openStaffList(ui: GameUI) {
       b.append(h('div', { cls: 'sec' }, h('h4', {}, ic('plus', 16), 'Hire'), hire));
       const list = h('div', { cls: 'list' });
       for (const s of sim.staff.list) {
-        const li = h('div', { cls: 'li' }, ic(STAFF[s.type].icon, 24), h('div', { cls: 'main' }, h('div', { cls: 'a', text: s.name }), h('div', { cls: 'b', text: s.task })), h('b', { style: 'font-size:12px;font-family:var(--display)', text: formatMoney(STAFF[s.type].wage) + '/mo' }));
+        const li = h('div', { cls: 'li' }, ic(STAFF[s.type].icon, 24), h('div', { cls: 'main' }, h('div', { cls: 'a', text: s.name }), h('div', { cls: 'b', text: s.task })), h('b', { style: 'font-size:13.5px;font-family:var(--display)', text: formatMoney(STAFF[s.type].wage) + '/mo' }));
         li.addEventListener('click', () => openStaff(ui, s.id));
         list.append(li);
       }
@@ -607,7 +704,7 @@ export function openFinances(ui: GameUI) {
               btn('Repay $5,000', () => { const a = f.repay(5000); if (!a) ui.toasts.show('Nothing to repay, or not enough cash', 'bad'); }, 'green small', 'minus'),
               btn('Repay all', () => f.repay(f.loan), 'ghost small'),
             ),
-            h('div', { style: 'font-size:11.5px;color:var(--c-ink-2);font-weight:600;margin-top:6px', text: `Maximum loan ${formatMoney(f.maxLoan)}` }),
+            h('div', { style: 'font-size:14.5px;color:var(--c-ink-2);font-weight:600;margin-top:6px', text: `Maximum loan ${formatMoney(f.maxLoan)}` }),
           ),
         );
         const t = h('table', { cls: 'fin' });
@@ -681,7 +778,7 @@ export function openPark(ui: GameUI, tab = 'overview') {
           ),
           h('div', { cls: 'sec' },
             h('h4', {}, ic('ticket', 16), 'Entrance fee'),
-            h('div', { cls: 'row spread' }, stepper(() => formatMoney(p.entranceFee), () => (p.entranceFee = Math.max(0, p.entranceFee - 1)), () => (p.entranceFee = Math.min(100, p.entranceFee + 1))), h('span', { style: 'font-size:11.5px;color:var(--c-ink-2);font-weight:600', text: 'Higher fees deter some guests' })),
+            h('div', { cls: 'row spread' }, stepper(() => formatMoney(p.entranceFee), () => (p.entranceFee = Math.max(0, p.entranceFee - 1)), () => (p.entranceFee = Math.min(100, p.entranceFee + 1))), h('span', { style: 'font-size:14.5px;color:var(--c-ink-2);font-weight:600', text: 'Higher fees deter some guests' })),
           ),
           h('div', { cls: 'sec' }, kv('Guests in park', formatNum(sim.guests.count)), kv('Park rating', String(sim.rating.value)), kv('Park value', formatMoney(p.parkValue())), kv('Rides', String(p.rides.length)), kv('Shops & stalls', String(p.shops.length)), kv('Staff', String(sim.staff.list.length))),
         );
@@ -698,11 +795,24 @@ export function openPark(ui: GameUI, tab = 'overview') {
         }
       } else if (t === 'marketing') {
         const act = h('div', { cls: 'sec' }, h('h4', {}, ic('megaphone', 16), 'Running campaigns'));
-        if (!sim.marketing.active.length) act.append(h('div', { style: 'font-size:12.5px;font-weight:600;color:var(--c-ink-2)', text: 'No campaigns running.' }));
+        if (!sim.marketing.active.length) act.append(h('div', { style: 'font-size:14px;font-weight:600;color:var(--c-ink-2)', text: 'No campaigns running.' }));
         for (const c of sim.marketing.active) act.append(kv(c.name + (c.rideId ? ` (${(p.entities.get(c.rideId) as any)?.name})` : ''), `${c.daysLeft} days left`));
         b.append(act);
+        const fw = sim.fireworks;
+        const fsec = h('div', { cls: 'sec' }, h('h4', {}, ic('sparkle', 16), 'Fireworks show'),
+          h('div', { style: 'font-size:13.5px;color:var(--c-ink-2);font-weight:600;margin:3px 0 8px', text: `A ${Math.round(48 / 20 * 60)}-minute show over the park at nightfall. Guests cheer up, get a second wind and tell their friends. ${formatMoney(FIREWORKS_COST)} per show, one per night.` }));
+        const why = fw.blocker();
+        if (fw.show) fsec.append(h('span', { cls: 'status-pill open', html: icon('sparkle', 14) }, 'Show in progress'));
+        else if (fw.bookedFor) fsec.append(h('span', { cls: 'status-pill testing', html: icon('moon', 14) }, 'Booked for tonight'));
+        else fsec.append(h('div', { cls: 'row spread' }, btn(`Book tonight's show · ${formatMoney(FIREWORKS_COST)}`, () => {
+          const err = fw.book();
+          if (err) ui.toasts.show(err, 'bad');
+          else ui.session.audio.play('cash');
+          ui.wm.wins.get('park')?.rerender();
+        }, why ? 'ghost small' : 'purple small', 'sparkle'), why ? h('span', { style: 'font-size:13px;color:var(--c-ink-2);font-weight:600', text: why }) : null));
+        b.append(fsec);
         for (const c of CAMPAIGN_TYPES) {
-          const sec = h('div', { cls: 'sec' }, h('div', { style: 'font:700 14px var(--display)', text: c.name }), h('div', { style: 'font-size:12px;color:var(--c-ink-2);font-weight:600;margin:3px 0 8px', text: `${c.desc} ${formatMoney(c.costPerDay)} per day.` }));
+          const sec = h('div', { cls: 'sec' }, h('div', { style: 'font:700 15.5px var(--display)', text: c.name }), h('div', { style: 'font-size:13.5px;color:var(--c-ink-2);font-weight:600;margin:3px 0 8px', text: `${c.desc} ${formatMoney(c.costPerDay)} per day.` }));
           let rideSel: HTMLSelectElement | null = null;
           if (c.id === 'ride') {
             rideSel = h('select') as HTMLSelectElement;
@@ -718,8 +828,8 @@ export function openPark(ui: GameUI, tab = 'overview') {
       } else {
         const wt = sim.weather;
         b.append(h('div', { cls: 'sec' }, h('div', { cls: 'row' }, ic(wt.kind === 'sunny' ? 'sun' : wt.kind === 'partly' ? 'partly' : wt.kind === 'cloudy' ? 'cloud' : wt.kind, 48), h('div', {}, h('div', { style: 'font:700 20px var(--display)', text: WEATHER_LABEL[wt.kind] }), h('div', { style: 'font-weight:600;color:var(--c-ink-2)', text: `${Math.round(wt.temperature)}°C · ${p.clock.dateString()}` })))));
-        b.append(h('div', { cls: 'sec' }, h('div', { style: 'font-size:12.5px;font-weight:600;color:var(--c-ink-2);line-height:1.5', text: 'Hot days sell drinks, ice cream and hats. Rain sends guests looking for umbrellas and shelter, and fewer people visit. Storms keep crowds away. Winter brings fewer guests, so plan for it!' })));
-        b.append(h('div', { cls: 'sec' }, h('h4', {}, ic('trophy', 16), 'Awards'), ...(sim.awards.won.length ? sim.awards.won.slice(0, 8).map((a) => kv(a.name, a.date, a.bad ? 'bad' : 'good')) : [h('div', { style: 'font-size:12.5px;font-weight:600;color:var(--c-ink-2)', text: 'No awards yet. They are handed out monthly.' })])));
+        b.append(h('div', { cls: 'sec' }, h('div', { style: 'font-size:14px;font-weight:600;color:var(--c-ink-2);line-height:1.5', text: 'Hot days sell drinks, ice cream and hats. Rain sends guests looking for umbrellas and shelter, and fewer people visit. Thunderstorms keep crowds away and pause tall rides and coasters until the lightning passes. Winter brings fewer guests, so plan for it!' })));
+        b.append(h('div', { cls: 'sec' }, h('h4', {}, ic('trophy', 16), 'Awards'), ...(sim.awards.won.length ? sim.awards.won.slice(0, 8).map((a) => kv(a.name, a.date, a.bad ? 'bad' : 'good')) : [h('div', { style: 'font-size:14px;font-weight:600;color:var(--c-ink-2)', text: 'No awards yet. They are handed out monthly.' })])));
       }
     },
   });
@@ -748,7 +858,7 @@ export function openRideList(ui: GameUI) {
       const list = h('div', { cls: 'list' });
       if (tab === 'rides') {
         for (const r of sim.park.rides) {
-          const li = h('div', { cls: 'li' }, ic(r.rideType === 'tracked' ? 'coaster' : def(r.defId).icon, 26), h('div', { cls: 'main' }, h('div', { cls: 'a', text: r.name }), h('div', { cls: 'b', text: `${r.status === 'open' ? 'Open' : r.status === 'broken' ? 'Broken down' : r.status === 'testing' ? 'Testing' : 'Closed'} · ${r.queue.length} queuing · ${formatMoney(r.stats.monthIncome)} this month` })), h('span', { cls: 'status-pill ' + r.status, style: 'padding:3px 8px', text: r.ratings.measured ? r.ratings.excitement.toFixed(1) : '?' }));
+          const li = h('div', { cls: 'li' }, ic(r.rideType === 'tracked' ? 'coaster' : def(r.defId).icon, 26), h('div', { cls: 'main' }, h('div', { cls: 'a', text: r.name }), h('div', { cls: 'b', text: `${r.status === 'open' ? (r.weatherHold ? 'Paused for storm' : 'Open') : r.status === 'broken' ? 'Broken down' : r.status === 'testing' ? 'Testing' : 'Closed'} · ${r.queue.length} queuing · ${formatMoney(r.stats.monthIncome)} this month` })), h('span', { cls: 'status-pill ' + r.status, style: 'padding:3px 8px', text: r.ratings.measured ? r.ratings.excitement.toFixed(1) : '?' }));
           li.addEventListener('click', () => {
             openRide(ui, r.id);
             ui.session.cam.jumpTo((r.x + 1.5) * 4, (r.z + 1.5) * 4);
@@ -817,19 +927,19 @@ export function openQuests(ui: GameUI, tab = 'story') {
         const q = pr.story;
         if (q) {
           const por = h('div', { style: 'width:64px;height:70px;flex:none', html: portraitSVG(q.def.giver, 'happy') });
-          b.append(h('div', { cls: 'sec' }, h('div', { cls: 'row', style: 'flex-wrap:nowrap' }, por, h('div', {}, h('div', { style: 'font:700 11px var(--display);color:var(--c-grape);text-transform:uppercase', text: `Chapter ${q.def.chapter}: ${CHAPTERS[(q.def.chapter ?? 1) - 1].title}` }), h('div', { style: 'font:700 17px var(--display)', text: q.def.title }), h('div', { style: 'font-size:12px;font-weight:600;color:var(--c-ink-2)', text: `From ${CHARACTERS[q.def.giver].name}` }))), objRows(q), rewardTxt(q), q.def.hint ? h('div', { cls: 'hint', style: 'margin-top:8px;font-size:12px;background:#fff3d6;padding:6px 8px;border-radius:10px', text: q.def.hint }) : null, h('div', { cls: 'row', style: 'margin-top:8px' }, btn('Replay dialog', () => ui.dialog(q.def.intro, q.def.title), 'ghost small', 'play'))));
+          b.append(h('div', { cls: 'sec' }, h('div', { cls: 'row', style: 'flex-wrap:nowrap' }, por, h('div', {}, h('div', { style: 'font:700 11px var(--display);color:var(--c-grape);text-transform:uppercase', text: `Chapter ${q.def.chapter}: ${CHAPTERS[(q.def.chapter ?? 1) - 1].title}` }), h('div', { style: 'font:700 17px var(--display)', text: q.def.title }), h('div', { style: 'font-size:13.5px;font-weight:600;color:var(--c-ink-2)', text: `From ${CHARACTERS[q.def.giver].name}` }))), objRows(q), rewardTxt(q), q.def.hint ? h('div', { cls: 'hint', style: 'margin-top:8px;font-size:13.5px;background:#fff3d6;padding:6px 8px;border-radius:10px', text: q.def.hint }) : null, h('div', { cls: 'row', style: 'margin-top:8px' }, btn('Replay dialog', () => ui.dialog(q.def.intro, q.def.title), 'ghost small', 'play'))));
         } else if (pr.storyDone) b.append(h('div', { cls: 'sec', text: 'You completed the story! Bramblewood is the jewel of the county.' }));
         const ch = h('div', { cls: 'sec' }, h('h4', {}, ic('scroll', 16), 'Chapters'));
         for (const c of CHAPTERS) {
           const qs = STORY.filter((s) => s.chapter === c.n);
           const doneN = qs.filter((s) => pr.completed.has(s.id)).length;
-          ch.append(h('div', { style: 'margin:6px 0' }, h('div', { cls: 'row spread' }, h('b', { style: 'font-family:var(--display)', text: `${c.n}. ${c.title}` }), h('span', { style: 'font:700 12px var(--display);color:var(--c-ink-2)', text: `${doneN}/${qs.length}` })), bar(doneN / qs.length, doneN === qs.length ? '' : 'purple'), h('div', { style: 'font-size:11.5px;color:var(--c-ink-2);font-weight:600;margin-top:2px', text: c.blurb })));
+          ch.append(h('div', { style: 'margin:6px 0' }, h('div', { cls: 'row spread' }, h('b', { style: 'font-family:var(--display)', text: `${c.n}. ${c.title}` }), h('span', { style: 'font:700 13.5px var(--display);color:var(--c-ink-2)', text: `${doneN}/${qs.length}` })), bar(doneN / qs.length, doneN === qs.length ? '' : 'purple'), h('div', { style: 'font-size:14.5px;color:var(--c-ink-2);font-weight:600;margin-top:2px', text: c.blurb })));
         }
         b.append(ch);
       } else {
         const list = t === 'side' ? pr.side : pr.dailies;
         if (t === 'side' && pr.level < 3) b.append(h('div', { cls: 'sec', text: 'Side quests unlock at level 3.' }));
-        if (t === 'daily') b.append(h('div', { cls: 'sec', style: 'font-size:12.5px;font-weight:600;color:var(--c-ink-2)', text: 'New daily tasks arrive every in-game morning. Finish all three for 2 bonus Golden Tickets!' }));
+        if (t === 'daily') b.append(h('div', { cls: 'sec', style: 'font-size:14px;font-weight:600;color:var(--c-ink-2)', text: 'New daily tasks arrive every in-game morning. Finish all three for 2 bonus Golden Tickets!' }));
         for (const q of list) {
           const sec = h('div', { cls: 'sec' }, h('div', { cls: 'row spread' }, h('div', { style: 'font:700 15px var(--display)', text: q.def.title }), q.claimed ? h('span', { cls: 'status-pill open', text: 'Claimed' }) : q.done ? btn('Claim!', () => { ui.claimReward(q); ui.wm.wins.get('quests')?.rerender(); ui.renderTracker(); }, 'yellow small', 'gift') : null), objRows(q), rewardTxt(q));
           b.append(sec);
@@ -858,7 +968,7 @@ export function openAchievements(ui: GameUI) {
       const list = h('div', { cls: 'list' });
       for (const a of ACHIEVEMENTS) {
         const got = pr.achievements.has(a.id);
-        list.append(h('div', { cls: 'li', style: got ? '' : 'opacity:.55;filter:grayscale(.7)' }, ic(a.icon, 28), h('div', { cls: 'main' }, h('div', { cls: 'a', text: a.name }), h('div', { cls: 'b', text: a.desc })), h('span', { style: 'font:700 12px var(--display);display:flex;align-items:center;gap:3px', html: (got ? icon('check', 16) : icon('ticket', 16)) + (got ? '' : ' ' + a.tickets) })));
+        list.append(h('div', { cls: 'li', style: got ? '' : 'opacity:.55;filter:grayscale(.7)' }, ic(a.icon, 28), h('div', { cls: 'main' }, h('div', { cls: 'a', text: a.name }), h('div', { cls: 'b', text: a.desc })), h('span', { style: 'font:700 13.5px var(--display);display:flex;align-items:center;gap:3px', html: (got ? icon('check', 16) : icon('ticket', 16)) + (got ? '' : ' ' + a.tickets) })));
       }
       b.append(list);
     },
@@ -881,7 +991,7 @@ export function openProgress(ui: GameUI) {
     refresh: 2,
     render: (b) => {
       ui.wm.wins.get('progress')?.setTitle(`Level ${pr.level}`);
-      b.append(h('div', { cls: 'sec' }, h('div', { cls: 'row spread' }, h('b', { style: 'font:700 16px var(--display)', text: `Level ${pr.level}` }), h('span', { style: 'font-weight:700', text: pr.level >= 30 ? 'MAX' : `${formatNum(pr.xp)} / ${formatNum(pr.xpToNext)} XP` })), bar(pr.level >= 30 ? 1 : pr.xp / pr.xpToNext, 'purple'), h('div', { style: 'font-size:12px;color:var(--c-ink-2);font-weight:600;margin-top:6px', text: 'Earn XP by building, welcoming guests, monthly profits, quests and achievements.' })));
+      b.append(h('div', { cls: 'sec' }, h('div', { cls: 'row spread' }, h('b', { style: 'font:700 17.5px var(--display)', text: `Level ${pr.level}` }), h('span', { style: 'font-weight:700', text: pr.level >= 30 ? 'MAX' : `${formatNum(pr.xp)} / ${formatNum(pr.xpToNext)} XP` })), bar(pr.level >= 30 ? 1 : pr.xp / pr.xpToNext, 'purple'), h('div', { style: 'font-size:13.5px;color:var(--c-ink-2);font-weight:600;margin-top:6px', text: 'Earn XP by building, welcoming guests, monthly profits, quests and achievements.' })));
       const upcoming = h('div', { cls: 'sec' }, h('h4', {}, ic('lock', 16), 'Coming up'));
       const items: { lv: number; name: string }[] = [];
       for (const d of ALL_DEFS) {
@@ -892,7 +1002,7 @@ export function openProgress(ui: GameUI) {
         const lv = UNLOCK_LEVEL['coaster_' + c.id] ?? 1;
         if (lv > pr.level) items.push({ lv, name: c.name });
       }
-      for (const [k, v] of Object.entries({ feature_banked: 'Banked turns', feature_helix: 'Helix track', feature_steep: 'Steep drops', feature_loop: 'Vertical loops', feature_booster: 'Launch boosters' })) if ((UNLOCK_LEVEL[k] ?? 1) > pr.level) items.push({ lv: UNLOCK_LEVEL[k], name: v });
+      for (const [k, v] of Object.entries(FEATURE_NAMES)) if ((UNLOCK_LEVEL[k] ?? 1) > pr.level) items.push({ lv: UNLOCK_LEVEL[k], name: v });
       items.sort((a, c) => a.lv - c.lv);
       for (const it of items.slice(0, 14)) upcoming.append(kv(it.name, `Level ${it.lv}`));
       if (!items.length) upcoming.append(h('div', { text: 'Everything is unlocked!' }));
@@ -912,11 +1022,11 @@ export function openTicketShop(ui: GameUI) {
     width: 400,
     refresh: 1,
     render: (b) => {
-      b.append(h('div', { cls: 'sec' }, h('div', { cls: 'row' }, ic('ticket', 40), h('div', {}, h('div', { style: 'font:700 24px var(--display)', text: `${pr.tickets} Golden Tickets` }), h('div', { style: 'font-size:12px;color:var(--c-ink-2);font-weight:600', text: 'Earned from quests, level ups, achievements and awards.' })))));
+      b.append(h('div', { cls: 'sec' }, h('div', { cls: 'row' }, ic('ticket', 40), h('div', {}, h('div', { style: 'font:700 24px var(--display)', text: `${pr.tickets} Golden Tickets` }), h('div', { style: 'font-size:13.5px;color:var(--c-ink-2);font-weight:600', text: 'Earned from quests, level ups, achievements and awards.' })))));
       for (const bo of BOOSTS) {
-        b.append(h('div', { cls: 'sec' }, h('div', { cls: 'row spread', style: 'flex-wrap:nowrap' }, h('div', { cls: 'row', style: 'flex-wrap:nowrap' }, ic(bo.icon, 32), h('div', {}, h('div', { style: 'font:700 14px var(--display)', text: bo.name }), h('div', { style: 'font-size:12px;color:var(--c-ink-2);font-weight:600', text: bo.desc }))), btn(String(bo.tickets), () => { if (pr.useBoost(bo.id)) ui.wm.wins.get('tickets')?.rerender(); }, pr.tickets >= bo.tickets ? 'yellow small' : 'ghost small', 'ticket'))));
+        b.append(h('div', { cls: 'sec' }, h('div', { cls: 'row spread', style: 'flex-wrap:nowrap' }, h('div', { cls: 'row', style: 'flex-wrap:nowrap' }, ic(bo.icon, 32), h('div', {}, h('div', { style: 'font:700 15.5px var(--display)', text: bo.name }), h('div', { style: 'font-size:13.5px;color:var(--c-ink-2);font-weight:600', text: bo.desc }))), btn(String(bo.tickets), () => { if (pr.useBoost(bo.id)) ui.wm.wins.get('tickets')?.rerender(); }, pr.tickets >= bo.tickets ? 'yellow small' : 'ghost small', 'ticket'))));
       }
-      b.append(h('div', { cls: 'sec' }, h('h4', {}, ic('star', 16), 'Exclusive decorations'), h('div', { style: 'font-size:12px;color:var(--c-ink-2);font-weight:600;margin-bottom:8px', text: 'Find them under Scenery → ★ Exclusive.' }), btn('Browse exclusives', () => ui.openDrawer('scenery', 'premium'), 'purple small', 'sparkle')));
+      b.append(h('div', { cls: 'sec' }, h('h4', {}, ic('star', 16), 'Exclusive decorations'), h('div', { style: 'font-size:13.5px;color:var(--c-ink-2);font-weight:600;margin-bottom:8px', text: 'Find them under Scenery → ★ Exclusive.' }), btn('Browse exclusives', () => ui.openDrawer('scenery', 'premium'), 'purple small', 'sparkle')));
     },
   });
 }
@@ -995,7 +1105,7 @@ export function openCoasterBuilder(ui: GameUI, r: RideEntity) {
       const s = sim.builder.endState(r);
       const head = h('div', { cls: 'sec' });
       if (t.complete) {
-        head.append(h('div', { style: 'font:700 15px var(--display);color:var(--c-grass-d)', text: 'Circuit complete!' }), h('div', { style: 'font-size:12px;font-weight:600;color:var(--c-ink-2);margin:4px 0 8px', text: r.entrance && r.exit ? 'Test the ride, then open it.' : 'Place an entrance and exit beside the station.' }), h('div', { cls: 'row' }, btn('Test run', () => {
+        head.append(h('div', { style: 'font:700 15px var(--display);color:var(--c-grass-d)', text: 'Circuit complete!' }), h('div', { style: 'font-size:13.5px;font-weight:600;color:var(--c-ink-2);margin:4px 0 8px', text: r.entrance && r.exit ? 'Test the ride, then open it.' : 'Place an entrance and exit beside the station.' }), h('div', { cls: 'row' }, btn('Test run', () => {
           const err = sim.rides.test(r);
           if (err) ui.toasts.show(err, err.startsWith('Warning') ? 'info' : 'bad');
           else ui.toasts.show(`Excitement ${r.ratings.excitement.toFixed(2)} · Intensity ${r.ratings.intensity.toFixed(2)}`, 'good', 'test');
@@ -1012,14 +1122,14 @@ export function openCoasterBuilder(ui: GameUI, r: RideEntity) {
       } else {
         const slopeName = { [-2]: 'steep down', [-1]: 'down', 0: 'flat', 1: 'up', 2: 'steep up' }[s.slope];
         head.append(
-          h('div', { style: 'font-size:12.5px;font-weight:600;color:var(--c-ink-2)', text: `Height ${s.h}m · ${slopeName}${s.bank ? ' · banked ' + (s.bank === 1 ? 'left' : 'right') : ''} · ${t.pieces.length} pieces` }),
-          h('div', { style: 'font-size:12px;color:var(--c-ink-2);margin-top:4px', text: 'Return to the station at the same height, heading the same way, to close the circuit.' }),
+          h('div', { style: 'font-size:14px;font-weight:600;color:var(--c-ink-2)', text: `Height ${s.h}m · ${slopeName}${s.bank ? ' · banked ' + (s.bank === 1 ? 'left' : 'right') : ''} · ${t.pieces.length} pieces` }),
+          h('div', { style: 'font-size:13.5px;color:var(--c-ink-2);margin-top:4px', text: 'Return to the station at the same height, heading the same way, to close the circuit.' }),
         );
       }
       b.append(head);
       if (!t.complete) {
         const avail = new Set(sim.builder.available(r).map((p) => p.id));
-        const opt = h('div', { cls: 'row', style: 'margin-bottom:8px' }, 'Chain lift', toggle(chain, (v) => (chain = v)), h('span', { style: 'font-size:11.5px;color:var(--c-ink-2);font-weight:600', text: 'Pulls trains up hills' }));
+        const opt = h('div', { cls: 'row', style: 'margin-bottom:8px' }, 'Chain lift', toggle(chain, (v) => (chain = v)), h('span', { style: 'font-size:14.5px;color:var(--c-ink-2);font-weight:600', text: 'Pulls trains up hills' }));
         b.append(h('div', { cls: 'sec' }, opt));
         for (const [label, ico, fn] of groups) {
           const sec = h('div', { cls: 'sec' }, h('h4', {}, ic(ico, 16), label));
@@ -1030,7 +1140,7 @@ export function openCoasterBuilder(ui: GameUI, r: RideEntity) {
             if (p.steep && !style.steep) continue;
             const ok = avail.has(p.id);
             const locked = !sim.builder.featureUnlocked(p.feature);
-            const bt = h('button', { cls: 'btn small ' + (ok && !locked ? 'ghost' : 'ghost'), style: `min-height:34px;font-size:11.5px;${ok && !locked ? '' : 'opacity:.4'}`, text: p.name + (locked ? ` (Lv ${UNLOCK_LEVEL[p.feature!]})` : '') }) as HTMLButtonElement;
+            const bt = h('button', { cls: 'btn small ' + (ok && !locked ? 'ghost' : 'ghost'), style: `min-height:34px;font-size:14.5px;${ok && !locked ? '' : 'opacity:.4'}`, text: p.name + (locked ? ` (Lv ${UNLOCK_LEVEL[p.feature!]})` : '') }) as HTMLButtonElement;
             bt.addEventListener('mouseenter', () => {
               hoverPiece = p.id;
               if (ok) setGhost(p.id);
@@ -1130,7 +1240,7 @@ export function openSettings(ui: GameUI) {
             s[k] = Number(r.value);
             au.applySettings();
           });
-          return h('div', { style: 'margin:8px 0' }, h('div', { style: 'font-weight:700;font-size:12.5px', text: label }), r);
+          return h('div', { style: 'margin:8px 0' }, h('div', { style: 'font-weight:700;font-size:14px', text: label }), r);
         };
         b.append(h('div', { cls: 'sec' }, slider('Master volume', 'master'), slider('Music', 'music'), slider('Sound effects', 'sfx'), slider('Ambience', 'ambience'), h('div', { cls: 'kv' }, h('span', { cls: 'k', text: 'Background music' }), toggle(ui.musicOn, (v) => { ui.musicOn = v; try { localStorage.setItem('themesim.music', v ? '1' : '0'); } catch { /* ignore */ } })), h('div', { cls: 'kv' }, h('span', { cls: 'k', text: 'Mute everything' }), toggle(s.muted, (v) => { s.muted = v; au.applySettings(); }))));
       } else {
@@ -1176,7 +1286,7 @@ export function openHelp(ui: GameUI) {
         'For coasters, add a chain lift on the first climb, then let gravity do the rest. Bank fast turns to keep lateral G-forces low.',
         'Complete quests to earn cash, XP and Golden Tickets. Leveling up unlocks new rides.',
       ];
-      b.append(h('div', { cls: 'sec' }, h('h4', {}, ic('sparkle', 16), 'Tips'), ...tips.map((t) => h('div', { style: 'font-size:12.5px;font-weight:600;margin:6px 0;color:var(--c-ink-2)', text: '• ' + t }))));
+      b.append(h('div', { cls: 'sec' }, h('h4', {}, ic('sparkle', 16), 'Tips'), ...tips.map((t) => h('div', { style: 'font-size:14px;font-weight:600;margin:6px 0;color:var(--c-ink-2)', text: '• ' + t }))));
     },
   });
 }

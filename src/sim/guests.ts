@@ -7,7 +7,7 @@ import { TILE, Addon, Own } from './world';
 import { UNREACHABLE } from './nav';
 import { DX, DZ, clamp, lerp } from '../util/math';
 import { ITEMS, def, ShopDef, RideDef } from '../data/defs';
-import { RideEntity, ShopEntity, shopFront } from './entities';
+import { RideEntity, ShopEntity, shopFront, hasUpgrade, rideAvailable } from './entities';
 
 export type GuestState =
   | 'arriving'
@@ -27,7 +27,7 @@ export type ThoughtKind =
   | 'ride_fun' | 'ride_great' | 'ride_boring' | 'ride_scary' | 'ride_sick' | 'ride_expensive' | 'ride_queue' | 'ride_broken'
   | 'hungry' | 'thirsty' | 'toilet' | 'tired' | 'sick' | 'lost' | 'litter' | 'vomit' | 'crowded' | 'rain' | 'beautiful'
   | 'expensive_item' | 'great_value' | 'cant_find' | 'no_money' | 'park_expensive' | 'park_great' | 'want_go_home'
-  | 'yum' | 'refreshing' | 'entertainer' | 'night' | 'vandal' | 'clean';
+  | 'yum' | 'refreshing' | 'entertainer' | 'night' | 'vandal' | 'clean' | 'ride_storm' | 'fireworks';
 
 export interface Thought {
   k: ThoughtKind;
@@ -116,6 +116,8 @@ export class GuestSystem {
   spawnAcc = 0;
   /** desired arrival rate multiplier from marketing etc */
   arrivalBoost = 1;
+  /** word of mouth after a fireworks show (0..0.3) */
+  buzz = 0;
   benchUse = new Map<number, number>();
   thoughtLog: Thought[] = [];
   private tickIdx = 0;
@@ -224,7 +226,7 @@ export class GuestSystem {
     let cap = 0;
     let rides = 0;
     for (const r of p.rides) {
-      if (r.status !== 'open') continue;
+      if (!rideAvailable(r)) continue;
       rides++;
       const rd = def(r.defId) as RideDef;
       cap += (r.ratings.excitement * 10 + rd.capacity * 0.8) * (r.rideType === 'tracked' ? 1.8 : 1);
@@ -233,7 +235,7 @@ export class GuestSystem {
     const rating = (p as any).rating?.value ?? 500;
     const ratingF = 0.35 + rating / 1000;
     const base = rides === 0 ? 8 : 25;
-    return (base + cap) * ratingF * this.arrivalBoost;
+    return (base + cap) * ratingF * this.arrivalBoost * (1 + this.buzz);
   }
 
   private spawnUpdate(dt: number) {
@@ -352,7 +354,7 @@ export class GuestSystem {
       const f = p.nav.field('shop:' + s.id, [p.world.idx(fx, fz)]);
       const dist = f[g.tile];
       if (dist === UNREACHABLE) continue;
-      const score = dist + s.serving.length * 3 + Math.random() * 4;
+      const score = dist * (hasUpgrade(s, 'neon') ? 0.66 : 1) + s.serving.length * 3 + Math.random() * 4;
       if (score < bestScore) {
         bestScore = score;
         best = s;
@@ -363,7 +365,7 @@ export class GuestSystem {
 
   private rideScore(g: Guest, r: RideEntity): number {
     const p = this.park;
-    if (r.status !== 'open' || !r.entrance) return -Infinity;
+    if (!rideAvailable(r) || !r.entrance) return -Infinity;
     const q = p.nav.queues.get(r.id);
     if (!q || q.joinTile < 0) return -Infinity;
     const f = p.nav.field('ride:' + r.id, [q.joinTile]);
@@ -523,8 +525,9 @@ export class GuestSystem {
       case 'ride': {
         const r = p.entities.get(g.targetId) as RideEntity | undefined;
         g.target = null;
-        if (!r || r.status !== 'open') {
+        if (!r || !rideAvailable(r)) {
           if (r?.status === 'broken') this.think(g, 'ride_broken', r.id);
+          else if (r?.weatherHold) this.think(g, 'ride_storm', r.id);
           return;
         }
         const q = p.nav.queues.get(r.id);
@@ -632,9 +635,11 @@ export class GuestSystem {
       return;
     }
     if (price < fair * 0.8) this.think(g, 'great_value', s.id);
-    g.money -= price;
-    g.spent += price;
-    this.recordSale(s, item, price);
+    // combo deals: many customers add a side order
+    const spend = hasUpgrade(s, 'combo') && g.money >= price * 1.4 && p.rng.next() < 0.55 ? Math.round(price * 1.36 * 10) / 10 : price;
+    g.money -= spend;
+    g.spent += spend;
+    this.recordSale(s, item, spend);
     const rng = p.rng;
     switch (I.carry) {
       case 'balloon':
@@ -697,6 +702,7 @@ export class GuestSystem {
     g.lastRide = r.id;
     let fun = rt.excitement * 6 - Math.max(0, rt.intensity - g.intensityMax) * 8;
     if (rt.intensity < g.intensityMin) fun -= 6;
+    if (hasUpgrade(r, 'comfort')) fun += 4;
     g.nausea = clamp(g.nausea + rt.nausea * 9 * (6 / (g.nauseaTol + 2)), 0, 100);
     g.energy = Math.max(0, g.energy - 2);
     g.happiness = clamp(g.happiness + fun * 0.6, 0, 100);
@@ -1017,7 +1023,7 @@ export class GuestSystem {
   private queueMove(g: Guest, dt: number) {
     const p = this.park;
     const r = p.entities.get(g.queueRide) as RideEntity | undefined;
-    if (!r || r.status === 'closed' || r.status === 'broken' && g.queueT > 90) {
+    if (!r || r.status === 'closed' || r.weatherHold || r.status === 'broken' && g.queueT > 90) {
       this.leaveQueue(g, r);
       return;
     }
@@ -1028,7 +1034,7 @@ export class GuestSystem {
       return;
     }
     // patience
-    const patience = 180 + (this.entertainerNear(g.x, g.z) ? 120 : 0);
+    const patience = (180 + (this.entertainerNear(g.x, g.z) ? 120 : 0)) * (hasUpgrade(r, 'queuetv') ? 1.6 : 1);
     if (g.queueT > patience && idx > 3 && Math.random() < 0.01) {
       this.think(g, 'ride_queue', r.id);
       g.happiness = Math.max(0, g.happiness - 10);

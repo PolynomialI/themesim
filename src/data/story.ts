@@ -302,6 +302,8 @@ export interface AchievementDef {
 
 export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'first_ride', name: 'Opening Act', desc: 'Open your first ride.', icon: 'ticket', tickets: 1 },
+  { id: 'fireworks', name: 'Light Up the Sky', desc: 'Put on a fireworks show.', icon: 'sparkle', tickets: 2 },
+  { id: 'fully_loaded', name: 'Fully Loaded', desc: 'Install every upgrade on one ride.', icon: 'wrench', tickets: 3 },
   { id: 'first_coaster', name: 'Coaster Tycoon', desc: 'Build and test a roller coaster.', icon: 'coaster', tickets: 2 },
   { id: 'guests_100', name: 'Crowd Pleaser', desc: 'Have 100 guests in the park.', icon: 'people', tickets: 1 },
   { id: 'guests_500', name: 'Packed!', desc: 'Have 500 guests in the park.', icon: 'people', tickets: 3 },

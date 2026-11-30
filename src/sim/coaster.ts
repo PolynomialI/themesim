@@ -93,6 +93,9 @@ export interface TrainState {
 }
 
 /** One physics step for a train. Returns sample index of lead car. */
+/** distance (m) a train keeps behind the one ahead when held by the block system */
+export const SAFE_GAP = 3;
+
 export function stepTrain(path: CoasterPath, style: CoasterStyle, tr: TrainState, dt: number, aheadGap = Infinity): void {
   const n = tr.cars;
   // average gravity over cars
@@ -118,11 +121,16 @@ export function stepTrain(path: CoasterPath, style: CoasterStyle, tr: TrainState
   if (onChain && tr.v < CHAIN_SPEED) tr.v = Math.min(CHAIN_SPEED, tr.v + 6 * dt);
   if (onBoost && tr.v < BOOST_SPEED) tr.v = Math.min(BOOST_SPEED, tr.v + 9 * dt);
   if (onBrake && tr.v > BRAKE_SPEED) tr.v = Math.max(BRAKE_SPEED, tr.v - 7 * dt);
-  if (aheadGap < 30 && tr.v > 1) tr.v = Math.max(1, tr.v - 6 * dt);
   if (onStation) {
     // station drive tyres: hold station speed
     if (tr.v > STATION_SPEED) tr.v = Math.max(STATION_SPEED, tr.v - 8 * dt);
     else if (tr.v < STATION_SPEED) tr.v = Math.min(STATION_SPEED, tr.v + 4 * dt);
+  }
+  if (aheadGap < 30) {
+    // block safety: brake to a stop behind the train ahead and hold there (no rollback)
+    const vmax = Math.max(0, (aheadGap - SAFE_GAP) * 0.7);
+    if (tr.v > vmax) tr.v = Math.max(vmax, tr.v - 9 * dt);
+    if (aheadGap < SAFE_GAP + 1 && tr.v < 0.05) tr.v = 0;
   }
   tr.s += tr.v * dt;
 }

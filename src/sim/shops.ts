@@ -4,7 +4,7 @@
 import type { Park } from './park';
 import type { GuestSystem } from './guests';
 import { def, ShopDef } from '../data/defs';
-import { shopFront, ShopEntity } from './entities';
+import { shopFront, ShopEntity, hasUpgrade } from './entities';
 import { TILE } from './world';
 import { DX, DZ } from '../util/math';
 import { rotDir } from './entities';
@@ -39,6 +39,9 @@ export class ShopSystem {
     const p = this.park;
     for (const s of p.shops) {
       const d = def(s.defId) as ShopDef;
+      const big = hasUpgrade(s, 'kitchen');
+      const capacity = d.capacity + (big ? 1 : 0);
+      const serviceTime = d.serviceTime * (big ? 0.6 : 1);
       // drop guests that left
       s.serving = s.serving.filter((id) => {
         const g = this.guests.map.get(id);
@@ -68,10 +71,10 @@ export class ShopSystem {
           g.heading = pos.heading;
         }
         g.y = this.guests.surfaceY(g.x, g.z, g.tile);
-        if (i < d.capacity) {
+        if (i < capacity) {
           const t = (this.progress.get(id) ?? 0) + dt;
           this.progress.set(id, t);
-          if (t >= d.serviceTime) {
+          if (t >= serviceTime) {
             this.guests.purchase(g, s);
             g.state = 'walking';
             g.shopId = 0;

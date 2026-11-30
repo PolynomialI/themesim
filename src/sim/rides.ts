@@ -3,9 +3,9 @@
  */
 import type { Park } from './park';
 import type { GuestSystem } from './guests';
-import { RideEntity } from './entities';
+import { RideEntity, hasUpgrade, upgradeRatingBonus } from './entities';
 import { def, RideDef, COASTER } from '../data/defs';
-import { buildPath, CoasterPath, stepTrain, TrainState, testRun, CAR_SPACING } from './coaster';
+import { buildPath, CoasterPath, stepTrain, TrainState, testRun, CAR_SPACING, SAFE_GAP } from './coaster';
 import { TILE } from './world';
 import { clamp } from '../util/math';
 
@@ -17,6 +17,8 @@ export interface RideRuntime {
 
 export class RideSystem {
   rt = new Map<number, RideRuntime>();
+  /** set each tick by the game: a thunderstorm with lightning is overhead */
+  storm = false;
   constructor(private park: Park, private guests: GuestSystem) {}
 
   runtime(r: RideEntity): RideRuntime {
@@ -76,7 +78,8 @@ export class RideSystem {
     const style = COASTER.get(r.styleId!)!;
     const res = testRun(r.track, style, r.carsPerTrain ?? 4, (x, z) => this.park.world.heightAt(x, z), Math.min(1.2, r.themeBonus));
     if (!res.ok) return res.reason ?? 'Test failed.';
-    r.ratings = { excitement: res.excitement, intensity: res.intensity, nausea: res.nausea, measured: true };
+    const ub = upgradeRatingBonus(r);
+    r.ratings = { excitement: Math.round((res.excitement + ub.excitement) * 100) / 100, intensity: res.intensity, nausea: Math.round(res.nausea * ub.nausea * 100) / 100, measured: true };
     Object.assign(r.stats, {
       maxSpeed: res.maxSpeed,
       avgSpeed: res.avgSpeed,
@@ -135,8 +138,44 @@ export class RideSystem {
     }
   }
 
+  /** Tall rides and coasters pause during thunderstorms and reopen when they pass */
+  static stormSensitive(r: RideEntity): boolean {
+    return r.rideType === 'tracked' || (def(r.defId) as RideDef).height >= 13;
+  }
+
+  private updateWeatherHolds() {
+    const paused: RideEntity[] = [];
+    const resumed: RideEntity[] = [];
+    for (const r of this.park.rides) {
+      const hold = this.storm && r.status === 'open' && RideSystem.stormSensitive(r);
+      if (hold === !!r.weatherHold) continue;
+      if (hold) {
+        r.weatherHold = true;
+        // the queue goes home; trains waiting at the platform are unloaded
+        for (const id of [...r.queue]) {
+          const g = this.guests.map.get(id);
+          if (g) this.guests.leaveQueue(g, r);
+        }
+        r.queue.length = 0;
+        const rt = this.rt.get(r.id);
+        if (rt?.trains) for (const t of rt.trains) if (t.mode === 'station' && t.riders.length) {
+          this.finishRiders(r, t.riders);
+          t.riders = [];
+        }
+        paused.push(r);
+      } else {
+        r.weatherHold = false;
+        if (r.status === 'open') resumed.push(r);
+      }
+      this.park.events.emit('entityChanged', r);
+    }
+    if (paused.length) this.park.addNews(paused.length === 1 ? `Lightning nearby: ${paused[0].name} is paused until the storm passes.` : `Lightning nearby: ${paused.length} tall rides and coasters are paused until the storm passes.`, 'bad');
+    if (resumed.length) this.park.addNews(resumed.length === 1 ? `The storm has passed. ${resumed[0].name} is running again.` : `The storm has passed. ${resumed.length} rides are running again.`, 'good');
+  }
+
   update(dt: number) {
     const p = this.park;
+    this.updateWeatherHolds();
     for (const r of p.rides) {
       if (r.status === 'broken') {
         r.stats.downtime += dt;
@@ -154,7 +193,7 @@ export class RideSystem {
     switch (r.phase) {
       case 'idle':
         r.cycleT = 0;
-        if (r.status === 'open' && r.queue.length) {
+        if (r.status === 'open' && !r.weatherHold && r.queue.length) {
           r.phase = 'loading';
           r.phaseT = 0;
         } else if (r.status === 'testing') {
@@ -163,12 +202,12 @@ export class RideSystem {
         }
         break;
       case 'loading':
-        // board one guest every 0.35s
-        if (r.riders.length < d.capacity && r.queue.length && r.phaseT > r.riders.length * 0.35) {
+        // board one guest every 0.35s (twice as fast with the fast-loading upgrade)
+        if (r.riders.length < d.capacity && r.queue.length && r.phaseT > r.riders.length * (hasUpgrade(r, 'fastload') ? 0.17 : 0.35)) {
           const gid = r.queue.shift()!;
           this.chargeAndBoard(r, gid);
         }
-        if (r.riders.length >= d.capacity || (r.phaseT > r.minWait && r.riders.length > 0) || r.status !== 'open') {
+        if (r.riders.length >= d.capacity || (r.phaseT > r.minWait && r.riders.length > 0) || r.status !== 'open' || r.weatherHold) {
           if (r.riders.length === 0) {
             r.phase = 'idle';
             break;
@@ -187,7 +226,7 @@ export class RideSystem {
         }
         break;
       case 'unloading':
-        if (r.phaseT > 3) {
+        if (r.phaseT > (hasUpgrade(r, 'fastload') ? 1.5 : 3)) {
           this.finishRiders(r, [...r.riders]);
           r.phase = 'idle';
           r.phaseT = 0;
@@ -225,22 +264,23 @@ export class RideSystem {
         // only the train at the platform loads; others wait behind
         const atPlatform = Math.abs(((t.s - stationEnd) % path.length + path.length) % path.length) < 1 || Math.abs(t.s - stationEnd) < 1;
         if (!atPlatform) {
-          // creep forward to the platform if clear
-          if (gap > 8) {
-            t.s = Math.min(t.s + 3 * dt, t.s + Math.max(0, (((stationEnd - t.s) % path.length) + path.length) % path.length));
+          // creep forward to the platform when the train ahead has left it
+          if (gap > SAFE_GAP + 1) {
+            const toPlatform = (((stationEnd - t.s) % path.length) + path.length) % path.length;
+            t.s += Math.min(3 * dt, toPlatform, gap - SAFE_GAP);
           }
           continue;
         }
         t.loadT += dt;
-        if (r.status === 'open') {
-          if (t.riders.length < seats && r.queue.length && t.loadT > t.riders.length * 0.3) {
+        if (r.status === 'open' && !r.weatherHold) {
+          if (t.riders.length < seats && r.queue.length && t.loadT > t.riders.length * (hasUpgrade(r, 'fastload') ? 0.15 : 0.3)) {
             const gid = r.queue.shift()!;
             if (this.chargeAndBoard(r, gid)) t.riders.push(gid);
           }
         }
         const ready = t.riders.length >= seats || (t.loadT > r.minWait && t.riders.length > 0) || r.status === 'testing';
         const clear = gap > 25 || n === 1;
-        if (ready && clear && r.status !== 'closed') {
+        if (ready && clear && r.status !== 'closed' && !r.weatherHold) {
           t.mode = 'running';
           t.v = 1;
           t.dispatched = true;
@@ -267,13 +307,16 @@ export class RideSystem {
         }
         if (Math.random() < 0.5) this.maybeBreak(r);
       }
-      // stalled forever (rollback loop): reset to station
-      if (Math.abs(t.v) < 0.02) {
+      // stalled forever (rollback loop): reset to station. A train held behind
+      // another one by the block system is not stalled.
+      if (Math.abs(t.v) < 0.02 && gap > SAFE_GAP + 2) {
         t.wait += dt;
         if (t.wait > 30) {
           this.finishRiders(r, t.riders);
           t.riders = [];
-          t.s = stationEnd;
+          // park it behind the last train in the station instead of on top of another train
+          const behind = rt.trains[(i + 1) % n];
+          t.s = n > 1 && behind !== t && behind.mode === 'station' ? behind.s - t.cars * CAR_SPACING - SAFE_GAP - 1 : stationEnd;
           t.mode = 'station';
           t.wait = 0;
         }
@@ -283,8 +326,9 @@ export class RideSystem {
 
   private maybeBreak(r: RideEntity) {
     const d = def(r.defId) as RideDef;
-    r.reliability = clamp(r.reliability - 0.0025, 0.35, 1);
-    const p = (1 - r.reliability) * 0.06;
+    const premium = hasUpgrade(r, 'maint');
+    r.reliability = clamp(r.reliability - (premium ? 0.0015 : 0.0025), 0.35, 1);
+    const p = (1 - r.reliability) * (premium ? 0.042 : 0.06);
     if (Math.random() < p && r.status === 'open') {
       r.status = 'broken';
       r.brokenSince = this.park.clock.t;
@@ -362,7 +406,9 @@ export class RideSystem {
         s += sceneryAt(w.idx(x, z));
       }
       r.themeBonus = Math.min(1.2, s / 250);
-      r.ratings.excitement = Math.round((d.excitement + r.themeBonus) * 100) / 100;
+      const ub = upgradeRatingBonus(r);
+      r.ratings.excitement = Math.round((d.excitement + r.themeBonus + ub.excitement) * 100) / 100;
+      r.ratings.nausea = Math.round(d.nausea * ub.nausea * 100) / 100;
     }
   }
 }

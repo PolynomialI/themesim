@@ -8,11 +8,11 @@ import { Nav } from './nav';
 import { Rng } from '../util/rng';
 import { DX, DZ } from '../util/math';
 import {
-  AnyDef, def, DEF, RideDef, ShopDef, SceneryDef, unlockLevel, FENCES, BOUNDARY_FENCE, COASTER,
+  AnyDef, def, DEF, RideDef, ShopDef, SceneryDef, unlockLevel, FENCES, BOUNDARY_FENCE, COASTER, UpgradeDef, upgradeCost,
 } from '../data/defs';
 import {
   Entity, RideEntity, ShopEntity, SceneryEntity, TreeEntity, footprintSize, localToWorld, rotDir,
-  defaultRideRatings, newRideStats, defaultShopPrices, entityTiles, Portal,
+  defaultRideRatings, newRideStats, defaultShopPrices, entityTiles, Portal, hasUpgrade,
 } from './entities';
 
 export type ParkEventMap = {
@@ -22,7 +22,7 @@ export type ParkEventMap = {
   news: NewsItem;
   money: { amount: number; x: number; y: number; z: number };
   toast: { text: string; kind?: 'good' | 'bad' | 'info' };
-  sound: { id: string; x?: number; z?: number };
+  sound: { id: string; x?: number; z?: number; vol?: number };
 };
 
 export interface NewsItem {
@@ -72,6 +72,8 @@ export interface ParkCounters {
   peakGuests: number;
   litterSwept: number;
   repairs: number;
+  fireworks?: number;
+  upgrades?: number;
 }
 
 export class Park {
@@ -514,6 +516,31 @@ export class Park {
   /** overridden by coaster logic: dir from portal toward path if adjacent to a station tile */
   stationAdjacentDir(_r: RideEntity, _x: number, _z: number): number {
     return -1;
+  }
+
+  /** Price of an upgrade for this ride or shop */
+  upgradePrice(e: RideEntity | ShopEntity, u: UpgradeDef): number {
+    return upgradeCost(u, Math.max(e.value, def(e.defId).cost));
+  }
+
+  /** Buy a one-off upgrade for a ride or shop. Returns an error message or null. */
+  buyUpgrade(e: RideEntity | ShopEntity, u: UpgradeDef): string | null {
+    if (hasUpgrade(e, u.id)) return 'Already installed.';
+    if (!this.isUnlocked('upgrade_' + u.id)) return `Unlocks at level ${unlockLevel('upgrade_' + u.id)}.`;
+    const cost = this.upgradePrice(e, u);
+    if (!this.finance.canAfford(cost)) return 'Not enough money.';
+    this.finance.spend('construction', cost);
+    e.value += Math.round(cost * 0.5);
+    (e.upgrades ??= []).push(u.id);
+    if (e.kind === 'ride' && e.ratings.measured) {
+      if (u.id === 'lights') e.ratings.excitement = Math.round((e.ratings.excitement + 0.35) * 100) / 100;
+      if (u.id === 'comfort') e.ratings.nausea = Math.round(e.ratings.nausea * 0.8 * 100) / 100;
+    }
+    this.counters.upgrades = (this.counters.upgrades ?? 0) + 1;
+    this.addNews(`${e.name} now has ${u.name}.`, 'good', undefined, e.id);
+    this.events.emit('entityChanged', e);
+    this.events.emit('sound', { id: 'place_small' });
+    return null;
   }
 
   removeEntity(id: number, refund = true) {

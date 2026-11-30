@@ -12,7 +12,7 @@ import {
   STORY, QuestDef, Objective, Rewards, DialogLine, PROLOGUE, SIDE_TEMPLATES, DAILY_TEMPLATES, ACHIEVEMENTS,
   xpForLevel, MAX_LEVEL, CHAPTERS, BOOSTS, CharId,
 } from '../data/story';
-import { ALL_DEFS, unlockLevel, ITEMS, COASTERS, UNLOCK_LEVEL } from '../data/defs';
+import { ALL_DEFS, unlockLevel, ITEMS, COASTERS, UNLOCK_LEVEL, FEATURE_NAMES, RIDE_UPGRADES } from '../data/defs';
 import { Addon } from './world';
 import { Finance } from './finance';
 
@@ -94,8 +94,7 @@ export class Progression {
       this.park.playerLevel = this.level;
       const unlocks = ALL_DEFS.filter((d) => unlockLevel(d.id) === this.level).map((d) => ({ id: d.id, name: d.name }));
       for (const c of COASTERS) if ((UNLOCK_LEVEL['coaster_' + c.id] ?? 1) === this.level) unlocks.push({ id: 'coaster_' + c.id, name: c.name });
-      const feat: Record<string, string> = { feature_loop: 'Vertical loops', feature_booster: 'Launch boosters', feature_helix: 'Helix track', feature_banked: 'Banked turns', feature_steep: 'Steep drops' };
-      for (const [k, v] of Object.entries(feat)) if (UNLOCK_LEVEL[k] === this.level) unlocks.push({ id: k, name: v });
+      for (const [k, v] of Object.entries(FEATURE_NAMES)) if (UNLOCK_LEVEL[k] === this.level) unlocks.push({ id: k, name: v });
       const rewards: Rewards = { cash: 250 * this.level, tickets: this.level % 5 === 0 ? 5 : 2 };
       this.park.finance.grant(rewards.cash!);
       this.tickets += rewards.tickets!;
@@ -344,6 +343,8 @@ export class Progression {
     const n = this.guests.count;
     const chk = (id: string, cond: boolean) => cond && this.unlockAchievement(id);
     chk('first_ride', p.rides.some((r) => r.status === 'open'));
+    chk('fireworks', (p.counters.fireworks ?? 0) > 0);
+    chk('fully_loaded', p.rides.some((r) => (r.upgrades?.length ?? 0) >= RIDE_UPGRADES.length));
     const coasters = p.rides.filter((r) => r.rideType === 'tracked' && r.ratings.measured);
     chk('first_coaster', coasters.length > 0);
     chk('looper', coasters.some((r) => (r.stats.inversions ?? 0) > 0));

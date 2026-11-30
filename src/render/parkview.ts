@@ -13,7 +13,8 @@ import { PeopleView, SeatAssignment } from './people';
 import { CoasterView } from './coasterview';
 import { buildProp, buildParkGate, buildRidePortal, fenceSegment, ModelInstance } from './models/props';
 import { buildShop } from './models/shops';
-import { buildRide, RideAnimCtx } from './models/rides';
+import { buildRide, rideMainColor, RideAnimCtx } from './models/rides';
+import { FireworksView } from './fireworks';
 import { ModelBuilder } from './models/kit';
 import { Entity, RideEntity, footprintSize } from '../sim/entities';
 import { def, RideDef } from '../data/defs';
@@ -28,8 +29,25 @@ interface EntityVisual {
   e: Entity;
   root: THREE.Object3D;
   inst?: ModelInstance;
+  /** group holding inst.root, placed at the footprint */
+  holder?: THREE.Group;
+  /** colors the flat ride model was built with */
+  paintKey?: string;
   portals?: THREE.Object3D[];
   coaster?: CoasterView;
+}
+
+const paintKey = (r: RideEntity) => `${r.colors.a}:${r.colors.b}:${r.colors.c}`;
+
+/** Free geometries (unless shared) and per-instance materials of a model */
+function disposeTree(o: THREE.Object3D) {
+  o.traverse((c) => {
+    const m = c as THREE.Mesh;
+    if (!m.isMesh) return;
+    if (m.geometry && !(m.geometry as any).__shared) m.geometry.dispose();
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    for (const mt of mats) if (mt?.userData?.disposable) mt.dispose();
+  });
 }
 
 export class ParkView {
@@ -42,6 +60,8 @@ export class ParkView {
   fences = new THREE.Group();
   private fenceChunks = new Map<number, THREE.Group>();
   private visuals = new Map<number, EntityVisual>();
+  readonly fireworks: FireworksView;
+  private tmpV2 = new THREE.Vector2();
   private gate: THREE.Group | null = null;
   private rain: THREE.InstancedMesh;
   private rainData: Float32Array;
@@ -68,6 +88,8 @@ export class ParkView {
     this.paths.buildAll();
     this.root.add(this.terrain.group, this.water.mesh, this.trees.group, this.paths.group, this.fences, this.people.group);
     gfx.scene.add(this.root);
+    this.fireworks = new FireworksView(this.root);
+    this.fireworks.onSound = (id, vol) => p.events.emit('sound', { id, vol });
     gfx.reflectionHidden = [this.people.group, this.paths.group, this.fences];
     this.grass.setLevel(gfx.q.grass, this.root);
     if (this.grass.mesh) gfx.reflectionHidden.push(this.grass.mesh);
@@ -216,19 +238,17 @@ export class ParkView {
         v.coaster = new CoasterView(e, (x, z) => w.heightAt(x, z));
         v.coaster.rebuild();
         v.root.add(v.coaster.group);
-      } else v.inst = buildRide(e.defId);
+      } else {
+        v.inst = buildRide(e.defId, e.colors);
+        v.paintKey = paintKey(e);
+      }
     }
     if (v.inst) {
       const holder = new THREE.Group();
       holder.add(v.inst.root);
       this.placeRoot(e, holder);
       v.root.add(holder);
-      holder.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.isMesh && !(m as any).isInstancedMesh) {
-          m.castShadow = m.castShadow || false;
-        }
-      });
+      v.holder = holder;
     }
     if (e.kind === 'ride') this.buildPortals(v, e);
     this.visuals.set(e.id, v);
@@ -241,7 +261,7 @@ export class ParkView {
     if (v.portals) for (const p of v.portals) v.root.remove(p);
     v.portals = [];
     const w = this.sim.park.world;
-    const col = r.rideType === 'tracked' ? (r.colors.a || 0x2f6ad8) : 0x2f6ad8;
+    const col = r.rideType === 'tracked' ? (r.colors.a || 0x2f6ad8) : rideMainColor(r.defId, r.colors);
     for (const [pt, kind] of [[r.entrance, 'entrance'], [r.exit, 'exit']] as const) {
       if (!pt) continue;
       const g = buildRidePortal(kind, kind === 'entrance' ? col : 0x8a3a3a, kind === 'entrance' ? r.name : 'EXIT');
@@ -265,10 +285,7 @@ export class ParkView {
     if (!v) return;
     if (e.kind === 'tree') this.trees.remove(e.id);
     this.root.remove(v.root);
-    v.root.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.geometry && !(m.geometry as any).__shared) m.geometry.dispose();
-    });
+    disposeTree(v.root);
     this.visuals.delete(e.id);
   }
 
@@ -277,11 +294,27 @@ export class ParkView {
     if (!v) return this.addEntity(e);
     if (e.kind === 'ride') {
       if (v.coaster) v.coaster.rebuild();
+      else if (v.paintKey !== paintKey(e)) this.repaintFlatRide(v, e);
       this.buildPortals(v, e);
       v.root.traverse((o) => (o.userData.entityId = e.id));
     } else if (e.kind === 'tree' || e.kind === 'scenery') {
       this.addEntity(e);
     }
+  }
+
+  /** Rebuild a flat ride's model with its new colors (animation restarts from rest) */
+  private repaintFlatRide(v: EntityVisual, r: RideEntity) {
+    if (v.holder) {
+      v.root.remove(v.holder);
+      disposeTree(v.holder);
+    }
+    v.inst = buildRide(r.defId, r.colors);
+    v.paintKey = paintKey(r);
+    const holder = new THREE.Group();
+    holder.add(v.inst.root);
+    this.placeRoot(r, holder);
+    v.root.add(holder);
+    v.holder = holder;
   }
 
   // ------------------------------------------------------------------ fences
@@ -430,6 +463,7 @@ export class ParkView {
       }
     }
     this.people.update(sim.guests.list, sim.staff.list, seats, alpha, camPos, this.time, wt.raining);
+    this.fireworks.update(dt, sim.fireworks.show, p.clock.t, gfx.camera, gfx.renderer.getDrawingBufferSize(this.tmpV2).y);
     this.updateParticles(dt);
   }
 

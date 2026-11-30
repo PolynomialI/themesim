@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { GameSim } from '../src/sim/game';
-import { RideEntity } from '../src/sim/entities';
+import { RideEntity, ShopEntity } from '../src/sim/entities';
+import { RIDE_UPGRADES, SHOP_UPGRADES } from '../src/data/defs';
+import { SHOW_LENGTH } from '../src/sim/fireworks';
+import { DAY_SECONDS } from '../src/sim/clock';
 
 function setupPark() {
   const g = new GameSim(42);
@@ -42,5 +45,69 @@ describe('simulation', () => {
     expect(Array.from(g2.park.world.pathType)).toEqual(Array.from(g.park.world.pathType));
     expect(g2.park.finance.money).toBeCloseTo(g.park.finance.money, 5);
     for (let i = 0; i < 20 * 30; i++) g2.tick(0.05);
+  });
+
+  it('thunderstorms pause tall rides and release them afterwards', () => {
+    const { g, car } = setupPark();
+    const p = g.park;
+    const { x: ex, z: ez } = p.world.parkEntrance;
+    const ferris = p.placeObject('ferris', ex - 4, ez - 18, 0) as RideEntity;
+    expect(ferris).toBeTruthy();
+    ferris.status = 'open';
+    for (let i = 0; i < 40; i++) g.tick(0.05);
+    g.weather.kind = 'storm';
+    g.tick(0.05);
+    expect(ferris.weatherHold).toBe(true);
+    expect(car.weatherHold).toBeFalsy(); // the carousel is low enough to keep running
+    g.weather.kind = 'sunny';
+    g.tick(0.05);
+    expect(ferris.weatherHold).toBe(false);
+  });
+
+  it('upgrades cost money and change the ride and shop', () => {
+    const { g, car } = setupPark();
+    const p = g.park;
+    p.playerLevel = 30;
+    const before = p.finance.money;
+    const lights = RIDE_UPGRADES.find((u) => u.id === 'lights')!;
+    const exc = car.ratings.excitement;
+    expect(p.buyUpgrade(car, lights)).toBeNull();
+    expect(p.finance.money).toBeLessThan(before);
+    expect(car.ratings.excitement).toBeCloseTo(exc + 0.35, 2);
+    expect(p.buyUpgrade(car, lights)).toBe('Already installed.');
+    const shop = p.shops[0] as ShopEntity;
+    expect(p.buyUpgrade(shop, SHOP_UPGRADES[0])).toBeNull();
+    expect(shop.upgrades).toContain(SHOP_UPGRADES[0].id);
+    // locked below the unlock level
+    p.playerLevel = 1;
+    p.allUnlocked = false;
+    expect(p.buyUpgrade(car, RIDE_UPGRADES.find((u) => u.id === 'maint')!)).toMatch(/Unlocks at level/);
+  });
+
+  it('a fireworks show runs at night, cheers guests up and survives a save', () => {
+    const { g } = setupPark();
+    const p = g.park;
+    p.playerLevel = 30;
+    for (let i = 0; i < 20 * 120; i++) g.tick(0.05);
+    g.weather.kind = 'sunny';
+    g.weather.rain = 0;
+    g.weather.forcedSun = 5; // keep rain from postponing the show
+    expect(g.fireworks.book()).toBeNull();
+    expect(g.fireworks.book()).toMatch(/already booked/);
+    // run to 21:00 and into the show
+    const until = g.fireworks.bookedFor + 1;
+    while (p.clock.t < until) g.tick(0.05);
+    expect(g.fireworks.show).not.toBeNull();
+    const data = JSON.parse(JSON.stringify(g.serialize()));
+    const g2 = GameSim.deserialize(data);
+    expect(g2.fireworks.show?.start).toBe(g.fireworks.show!.start);
+    for (let i = 0; i < 20 * (SHOW_LENGTH + 2); i++) g.tick(0.05);
+    expect(g.fireworks.show).toBeNull();
+    expect(p.counters.fireworks).toBe(1);
+    expect(g.guests.buzz).toBeGreaterThan(0);
+    expect(g.fireworks.book()).toMatch(/One show per night/);
+    // next evening it can be booked again
+    while (p.clock.hour < 12 || p.clock.t < until + DAY_SECONDS / 2) g.tick(0.5);
+    expect(g.fireworks.blocker()).toBeNull();
   });
 });

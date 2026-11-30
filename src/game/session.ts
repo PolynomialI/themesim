@@ -30,6 +30,8 @@ export class Session {
   paused = false;
   private acc = 0;
   private down = false;
+  /** time (ms) of the player's last canvas/keyboard input */
+  private lastInput = 0;
   private ray = new THREE.Raycaster();
   private ndc = new THREE.Vector2();
   private lastMonth = -1;
@@ -59,7 +61,7 @@ export class Session {
     this.ui = new GameUI(this, uiRoot);
     this.lastMonth = sim.park.clock.monthIndex;
     this.bindInput();
-    sim.park.events.on('sound', (s) => this.audio.play(s.id));
+    sim.park.events.on('sound', (s) => this.audio.play(s.id, s.vol ?? 1));
     // test helper: world tile -> screen position
     (window as any).__tileToScreen = (tx: number, tz: number) => {
       const v = new THREE.Vector3((tx + 0.5) * TILE, w.heightAt((tx + 0.5) * TILE, (tz + 0.5) * TILE), (tz + 0.5) * TILE).project(this.gfx.camera);
@@ -70,6 +72,25 @@ export class Session {
   }
 
   // ------------------------------------------------------------------ tools
+  /**
+   * True while the player is in the middle of something (dragging, building, panning),
+   * so story dialogs and level-up screens wait instead of interrupting.
+   */
+  busy(): boolean {
+    if (this.down || this.touch.size > 0) return true;
+    const idle = performance.now() - this.lastInput;
+    return idle < (this.tool !== this.defaultTool ? 5000 : 900);
+  }
+
+  /** Frame the sky above the fireworks launch site */
+  watchFireworks() {
+    const f = this.sim.fireworks.show;
+    if (!f) return;
+    this.exitFollow();
+    this.cam.jumpTo(f.x, f.z, 175);
+    this.cam.pitch = 0.13;
+  }
+
   setTool(t: Tool | null) {
     this.tool.deactivate();
     this.tool = t ?? this.defaultTool;
@@ -263,6 +284,10 @@ export class Session {
   // ------------------------------------------------------------------ input
   private bindInput() {
     const c = this.canvas;
+    const mark = () => (this.lastInput = performance.now());
+    c.addEventListener('pointerdown', mark);
+    c.addEventListener('wheel', mark, { passive: true });
+    window.addEventListener('keydown', mark);
     c.addEventListener('pointerdown', (e) => {
       audio.start();
       if (e.pointerType === 'touch') {
@@ -307,6 +332,7 @@ export class Session {
       }
       const h = this.pick(e.clientX, e.clientY);
       this.lastHit = h;
+      if (this.down) mark();
       if (this.down) this.tool.drag(h, e);
       else this.tool.hover(h);
     });

@@ -1,6 +1,7 @@
 /**
  * GameSim: wires all simulation systems together; new game setup; save/load.
  */
+import { Fireworks } from './fireworks';
 import { Park } from './park';
 import { GuestSystem, Guest } from './guests';
 import { RideSystem } from './rides';
@@ -49,6 +50,7 @@ export class GameSim {
   awards: Awards;
   prog: Progression;
   builder: CoasterBuilder;
+  fireworks: Fireworks;
   gen: MapGenResult | null = null;
   scenario: ScenarioState | null = null;
   onScenarioEnd?: (s: ScenarioState) => void;
@@ -67,6 +69,7 @@ export class GameSim {
     this.awards = new Awards(p, this.rating, this.guests);
     this.prog = new Progression(p, this.guests, this.staff, this.rating, this.rides, this.weather, this.marketing);
     this.builder = new CoasterBuilder(p, this.rides);
+    this.fireworks = new Fireworks(p, this.guests, this.weather);
     // cross references used via (park as any)
     Object.assign(p as any, {
       weather: this.weather,
@@ -100,6 +103,8 @@ export class GameSim {
     const self = this;
     p.systems = [
       this.weather,
+      { update: () => (self.rides.storm = self.weather.kind === 'storm') },
+      this.fireworks,
       this.guests,
       this.rides,
       this.shops,
@@ -268,6 +273,7 @@ export class GameSim {
       rating: { value: this.rating.value, history: this.rating.history },
       scenery: { water: [...this.scenery.water.entries()] },
       marketing: { active: this.marketing.active },
+      fireworks: this.fireworks.serialize(),
       awards: { won: this.awards.won },
       prog: {
         level: this.prog.level, xp: this.prog.xp, tickets: this.prog.tickets, storyIndex: this.prog.storyIndex, storyDone: this.prog.storyDone,
@@ -341,6 +347,7 @@ export class GameSim {
     g.scenery.water = new Map(data.scenery.water);
     g.scenery.rebuild();
     g.marketing.active = data.marketing.active;
+    g.fireworks.load(data.fireworks);
     g.awards.won = data.awards.won;
     const pr = data.prog;
     const aq = (x: any): ActiveQuest | null => {

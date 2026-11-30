@@ -243,9 +243,9 @@ export class GameUI {
     const tb = h('div', { cls: 'toolbar' });
     const mk = (id: string, label: string, iconName: string, color: string, dark: string, onClick: () => void, tip: string) => {
       const b = h('button', { cls: 'tbtn', 'data-tip': tip, dataset: { id } });
-      const bub = h('div', { cls: 'bub', html: icon(iconName, 30) });
-      bub.style.setProperty('--b', color);
-      bub.style.setProperty('--bd', dark);
+      const bub = h('div', { cls: 'bub', html: icon(iconName, 48) });
+      b.style.setProperty('--b', color);
+      void dark;
       b.append(bub, h('span', { cls: 'tl', text: label }));
       b.addEventListener('click', () => {
         this.s.audio.play('click');
@@ -497,6 +497,20 @@ export class GameUI {
     setTimeout(() => f.remove(), 1500);
   }
 
+  private fwBanner: HTMLElement | null = null;
+  /** "Watch the show" prompt while fireworks are running */
+  private updateFireworksBanner() {
+    const show = this.sim.fireworks.show;
+    if (show && !this.fwBanner) {
+      const close = h('button', { cls: 'fw-x', html: icon('close', 18), title: 'Dismiss', onclick: () => { this.fwBanner?.remove(); this.fwBanner = h('div'); } });
+      this.fwBanner = h('div', { cls: 'fw-banner' }, btn('Watch the fireworks', () => this.s.watchFireworks(), 'purple', 'sparkle'), close);
+      this.root.append(this.fwBanner);
+    } else if (!show && this.fwBanner) {
+      this.fwBanner.remove();
+      this.fwBanner = null;
+    }
+  }
+
   showRideCamBanner(on: boolean) {
     this.rideBanner?.remove();
     this.rideBanner = null;
@@ -680,10 +694,10 @@ export class GameUI {
       'div',
       { cls: 'mb', style: 'text-align:center' },
       h('div', { cls: 'big-level', text: String(info.level) }),
-      h('div', { style: 'font:700 16px var(--display);color:var(--c-ink-2);margin:6px 0 10px', text: 'You reached a new level!' }),
+      h('div', { style: 'font:700 17.5px var(--display);color:var(--c-ink-2);margin:6px 0 10px', text: 'You reached a new level!' }),
       h('div', { cls: 'reward-row' }, h('div', { cls: 'reward', html: icon('coin', 34) + formatMoney(info.rewards.cash ?? 0) }), h('div', { cls: 'reward', html: icon('ticket', 34) + '+' + (info.rewards.tickets ?? 0) })),
     );
-    if (info.unlocks.length) body.append(h('div', { style: 'font:700 14px var(--display);margin-top:8px', text: 'Now unlocked:' }), grid);
+    if (info.unlocks.length) body.append(h('div', { style: 'font:700 15.5px var(--display);margin-top:8px', text: 'Now unlocked:' }), grid);
     o.append(h('div', { cls: 'modal' }, h('div', { cls: 'mh', style: 'background:linear-gradient(#9a72ff,#6a3ae8)', text: 'LEVEL UP!' }), body, h('div', { cls: 'mf' }, btn('Awesome!', () => this.popModal(m), 'yellow big', 'sparkle'))));
     this.pushModal(m);
     this.confetti(o);
@@ -708,7 +722,7 @@ export class GameUI {
     if (r.cash) row.append(h('div', { cls: 'reward', html: icon('coin', 34) + formatMoney(r.cash) }));
     if (r.xp) row.append(h('div', { cls: 'reward', html: icon('level', 34) + r.xp + ' XP' }));
     if (r.tickets) row.append(h('div', { cls: 'reward', html: icon('ticket', 34) + '+' + r.tickets }));
-    o.append(h('div', { cls: 'modal' }, h('div', { cls: 'mh', style: '--hb:#46c46a', text: 'Reward claimed!' }), h('div', { cls: 'mb', style: 'text-align:center' }, h('div', { style: 'font:700 16px var(--display)', text: q.def.title }), row), h('div', { cls: 'mf' }, btn('Great!', () => this.popModal(m), 'green big', 'check'))));
+    o.append(h('div', { cls: 'modal' }, h('div', { cls: 'mh', style: '--hb:#46c46a', text: 'Reward claimed!' }), h('div', { cls: 'mb', style: 'text-align:center' }, h('div', { style: 'font:700 17.5px var(--display)', text: q.def.title }), row), h('div', { cls: 'mf' }, btn('Great!', () => this.popModal(m), 'green big', 'check'))));
     this.pushModal(m);
     this.s.audio.play('coin');
     this.confetti(o);
@@ -736,8 +750,8 @@ export class GameUI {
     this.t += dt;
     this.wm.tick(dt);
     const pr = this.sim.prog;
-    // queued dialogs / level ups
-    if (!this.modalOpen()) {
+    // queued dialogs / level ups (held back while the player is building or dragging)
+    if (!this.modalOpen() && !this.s.busy()) {
       const d = pr.dialogQueue.shift();
       if (d) this.dialog(d.lines, d.title, () => {
         d.onClose?.();
@@ -750,6 +764,7 @@ export class GameUI {
     }
     if (this.t > 0.25) {
       this.t = 0;
+      this.updateFireworksBanner();
       this.updateHud();
       this.renderTracker();
     }

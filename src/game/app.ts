@@ -184,8 +184,8 @@ export class App {
     const name = h('input', { type: 'text', value: 'My Dream Park', maxlength: '32', style: 'width:100%' }) as HTMLInputElement;
     const seed = h('input', { type: 'number', value: String(opts.seed), style: 'width:120px' }) as HTMLInputElement;
     body.append(
-      h('div', { style: 'font:700 13px var(--display);margin-bottom:6px', text: 'Park name' }), name,
-      h('div', { style: 'font:700 13px var(--display);margin:12px 0 6px', text: 'Landscape' }), styleRow,
+      h('div', { style: 'font:700 15px var(--display);margin-bottom:6px', text: 'Park name' }), name,
+      h('div', { style: 'font:700 15px var(--display);margin:12px 0 6px', text: 'Landscape' }), styleRow,
       h('div', { cls: 'kv', style: 'margin-top:10px' }, h('span', { cls: 'k', text: 'Map seed' }), seed),
       h('div', { cls: 'kv' }, h('span', { cls: 'k', text: 'Unlimited money' }), toggle(false, (v) => (opts.unlimitedMoney = v))),
       h('div', { cls: 'kv' }, h('span', { cls: 'k', text: 'Everything unlocked' }), toggle(true, (v) => (opts.allUnlocked = v))),
@@ -259,7 +259,7 @@ export class App {
       audio.settings.master = Number(vol.value);
       audio.applySettings();
     });
-    body.append(h('div', { style: 'font:700 13px var(--display);margin-bottom:6px', text: 'Graphics quality' }), row, h('div', { style: 'font-size:12px;color:var(--c-ink-2);font-weight:600;margin:6px 0 14px', text: 'More options (tree detail, shadows, reflections...) are in the in-game settings.' }), h('div', { style: 'font:700 13px var(--display);margin-bottom:6px', text: 'Volume' }), vol);
+    body.append(h('div', { style: 'font:700 15px var(--display);margin-bottom:6px', text: 'Graphics quality' }), row, h('div', { style: 'font-size:13.5px;color:var(--c-ink-2);font-weight:600;margin:6px 0 14px', text: 'More options (tree detail, shadows, reflections...) are in the in-game settings.' }), h('div', { style: 'font:700 15px var(--display);margin-bottom:6px', text: 'Volume' }), vol);
     void q;
     const o = this.modal('Settings', '#5a6684', body, [btn('Done', () => o.remove(), 'green')]);
   }

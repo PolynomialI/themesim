@@ -55,6 +55,8 @@ export interface ShopEntity extends EntityBase {
   serving: number[]; // guest ids being served
   stats: ShopStats;
   color: number;
+  /** purchased shop upgrade ids */
+  upgrades?: string[];
 }
 
 export type RideStatus = 'closed' | 'open' | 'testing' | 'broken';
@@ -131,6 +133,20 @@ export interface RideEntity extends EntityBase {
   themeBonus: number;
   /** ride is new this month (hype) */
   hype: number;
+  /** purchased ride upgrade ids */
+  upgrades?: string[];
+  /** paused by the operator because of a thunderstorm */
+  weatherHold?: boolean;
+}
+
+export const hasUpgrade = (e: { upgrades?: string[] }, id: string) => !!e.upgrades?.includes(id);
+
+/** Open and running: guests can queue for it */
+export const rideAvailable = (r: RideEntity) => r.status === 'open' && !r.weatherHold;
+
+/** Rating changes from purchased upgrades */
+export function upgradeRatingBonus(r: RideEntity): { excitement: number; nausea: number } {
+  return { excitement: hasUpgrade(r, 'lights') ? 0.35 : 0, nausea: hasUpgrade(r, 'comfort') ? 0.8 : 1 };
 }
 
 export type Entity = SceneryEntity | TreeEntity | ShopEntity | RideEntity;

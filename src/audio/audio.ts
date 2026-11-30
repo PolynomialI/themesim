@@ -183,7 +183,7 @@ export class AudioEngine {
     if (!this.ctx) return;
     const now = performance.now();
     const last = this.lastSfx.get(id) ?? 0;
-    const minGap = id === 'cash' ? 90 : id === 'click' ? 30 : 60;
+    const minGap = id === 'cash' ? 90 : id === 'click' ? 30 : id.startsWith('fw_') ? 45 : 60;
     if (now - last < minGap) return;
     this.lastSfx.set(id, now);
     switch (id) {
@@ -274,6 +274,21 @@ export class AudioEngine {
       case 'coin':
         this.tone(1319, 0.06, 'square', 0.05);
         this.tone(1760, 0.14, 'square', 0.05, 0.05);
+        break;
+      case 'fw_launch':
+        // mortar thump and a rising whistle
+        this.noiseBurst(0.18, 260, 0.35 * vol, 'lowpass', 0, 0.8, this.ambBus);
+        if (Math.random() < 0.5) this.tone(500 + Math.random() * 200, 1.1, 'sine', 0.035 * vol, 0.05, 1900 + Math.random() * 500, this.ambBus);
+        break;
+      case 'fw_boom':
+        this.noiseBurst(1.8, 150, 0.85 * vol, 'lowpass', 0, 0.7, this.ambBus);
+        this.noiseBurst(0.35, 1100, 0.3 * vol, 'lowpass', 0, 1, this.ambBus);
+        // crackle as the stars burn
+        for (let k = 0; k < 7; k++) this.noiseBurst(0.035, 3500 + Math.random() * 2500, 0.07 * vol, 'bandpass', 0.35 + Math.random() * 1.3, 3, this.ambBus);
+        break;
+      case 'fw_salute':
+        this.noiseBurst(0.9, 600, 0.9 * vol, 'lowpass', 0, 0.6, this.ambBus);
+        this.noiseBurst(2.2, 110, 0.7 * vol, 'lowpass', 0.02, 0.7, this.ambBus);
         break;
     }
   }

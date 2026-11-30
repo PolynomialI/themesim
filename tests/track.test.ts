@@ -1,20 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { TrackData, TrackState, nextState, PIECE, statesEqual, trackStates } from '../src/sim/track';
+import { nextState, PIECE, statesEqual, trackStates } from '../src/sim/track';
 import { testRun, buildPath } from '../src/sim/coaster';
 import { COASTER } from '../src/data/defs';
-
-export function sampleCircuit(): TrackData {
-  const start: TrackState = { x: 10, z: 10, h: 7, dir: 0, slope: 0, bank: 0 };
-  const seq: [string, boolean?][] = [
-    ['station'], ['station'], ['station'],
-    ['flat_up25', true], ['up25', true], ['up25', true], ['up25', true], ['up25', true], ['up25_flat', true],
-    ['turnM_R'], ['turnM_R'],
-    ['flat_down25'], ['down25'], ['down25'], ['down25'], ['down25'], ['down25_flat'],
-    ['straight'], ['straight'], ['straight'],
-    ['turnM_R'], ['turnM_R'],
-  ];
-  return { start, pieces: seq.map(([type, chain]) => ({ type, chain })), complete: true };
-}
+import { sampleCircuit } from './helpers';
 
 describe('track', () => {
   it('straight advances one tile', () => {

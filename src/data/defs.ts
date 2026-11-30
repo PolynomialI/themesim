@@ -253,8 +253,55 @@ export const UNLOCK_LEVEL: Record<string, number> = {
   tree_cherry: 6, statue_hero: 6, barrels: 7, pumpkins: 7, fountain: 8, gazebo: 9, statue_globe: 10,
   clocktower: 10, tiki: 11, rocket: 12, goldstatue: 6, archway: 4, crystalfountain: 12,
   // track features
-  feature_loop: 14, feature_booster: 15, feature_helix: 10, feature_banked: 8, feature_steep: 10,
+  feature_loop: 14, feature_booster: 15, feature_helix: 10, feature_banked: 8, feature_steep: 10, feature_corkscrew: 17,
+  // park features
+  feature_fireworks: 9,
 };
+
+/** Unlockable features that aren't buildable objects (shown on level-up and in the progress window) */
+export const FEATURE_NAMES: Record<string, string> = {
+  feature_banked: 'Banked turns', feature_helix: 'Helix track', feature_steep: 'Steep drops', feature_loop: 'Vertical loops',
+  feature_booster: 'Launch boosters', feature_corkscrew: 'Corkscrews', feature_fireworks: 'Fireworks shows',
+};
+
+// ------------------------------------------------------------------ upgrades
+
+export interface UpgradeDef {
+  id: string;
+  name: string;
+  desc: string;
+  icon: string;
+  /** price as a fraction of what the ride or shop cost to build */
+  costFactor: number;
+  /** minimum price */
+  minCost: number;
+  level: number;
+}
+
+/** One-off improvements bought from a ride's window */
+export const RIDE_UPGRADES: UpgradeDef[] = [
+  { id: 'fastload', name: 'Fast loading', icon: 'queue', costFactor: 0.15, minCost: 600, level: 3, desc: 'Extra platform staff. Riders board and leave twice as fast, so more people ride each hour.' },
+  { id: 'comfort', name: 'Comfort seats', icon: 'heart', costFactor: 0.18, minCost: 700, level: 4, desc: 'Padded seats and softer restraints. Nausea rating −20% and riders leave happier.' },
+  { id: 'queuetv', name: 'Queue entertainment', icon: 'tv', costFactor: 0.12, minCost: 500, level: 5, desc: 'Screens and music along the queue. Guests wait 60% longer before giving up.' },
+  { id: 'lights', name: 'Light show', icon: 'sparkle', costFactor: 0.22, minCost: 900, level: 6, desc: 'Chasing lights and a soundtrack. Excitement +0.35.' },
+  { id: 'maint', name: 'Premium parts', icon: 'wrench', costFactor: 0.2, minCost: 800, level: 7, desc: 'Better bearings and motors. Wears out 40% slower and breaks down less.' },
+];
+
+/** One-off improvements bought from a shop's window */
+export const SHOP_UPGRADES: UpgradeDef[] = [
+  { id: 'kitchen', name: 'Bigger counter', icon: 'bolt', costFactor: 0.6, minCost: 400, level: 3, desc: 'A second till and more staff. Serves customers 40% faster and one more at a time.' },
+  { id: 'neon', name: 'Neon signage', icon: 'sparkle', costFactor: 0.45, minCost: 350, level: 5, desc: 'A bright sign guests notice from far away. Draws customers from 50% further.' },
+  { id: 'combo', name: 'Combo deals', icon: 'coin', costFactor: 0.5, minCost: 450, level: 7, desc: 'Customers often add a side order. Average spend +20%.' },
+];
+
+for (const u of [...RIDE_UPGRADES, ...SHOP_UPGRADES]) {
+  UNLOCK_LEVEL['upgrade_' + u.id] = u.level;
+  FEATURE_NAMES['upgrade_' + u.id] = 'Upgrade: ' + u.name;
+}
+
+export function upgradeCost(u: UpgradeDef, builtValue: number): number {
+  return Math.max(u.minCost, Math.round((builtValue * u.costFactor) / 50) * 50);
+}
 
 export function unlockLevel(id: string): number {
   return UNLOCK_LEVEL[id] ?? 1;
