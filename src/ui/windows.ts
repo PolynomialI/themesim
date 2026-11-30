@@ -49,7 +49,7 @@ function graph(canvas: HTMLCanvasElement, series: { data: number[]; color: strin
   if (hi - lo < 1e-6) hi = lo + 1;
   const pad = 22;
   const y = (v: number) => H - 14 - ((v - lo) / (hi - lo)) * (H - 26);
-  g.strokeStyle = '#efe6d2';
+  g.strokeStyle = '#2a3449';
   g.lineWidth = 1;
   g.font = '600 10px Inter, sans-serif';
   g.fillStyle = '#8a94ae';
@@ -62,7 +62,7 @@ function graph(canvas: HTMLCanvasElement, series: { data: number[]; color: strin
     g.fillText(opts.fmt ? opts.fmt(v) : v.toFixed(1), 2, y(v) - 2);
   }
   if (opts.zero && lo < 0) {
-    g.strokeStyle = '#c8bca0';
+    g.strokeStyle = '#5a6684';
     g.beginPath();
     g.moveTo(pad, y(0));
     g.lineTo(W - 4, y(0));
@@ -202,7 +202,7 @@ export function openRide(ui: GameUI, id: number) {
         for (const [label, v, col] of [['Excitement', rt.excitement, '#3aa8ff'], ['Intensity', rt.intensity, '#ff9a3a'], ['Nausea', rt.nausea, '#46c46a']] as [string, number, string][]) {
           rat.append(h('div', {}, h('div', { cls: 'n', style: `color:${col}`, text: rt.measured ? v.toFixed(2) : '?' }), h('div', { cls: 'l', text: label }), h('div', { cls: 'w', text: rt.measured ? ratingWord(v) : 'Not tested' })));
         }
-        b.append(h('div', { cls: 'sec' }, h('h4', {}, ic('star', 16), 'Ratings'), rat, r.themeBonus > 0.05 ? h('div', { style: 'font-size:14.5px;margin-top:6px;color:var(--c-grass-d);font-weight:700', text: `+${r.themeBonus.toFixed(2)} excitement from nearby scenery` }) : null));
+        b.append(h('div', { cls: 'sec' }, h('h4', {}, ic('star', 16), 'Ratings'), rat, r.themeBonus > 0.05 ? h('div', { style: 'font-size:14.5px;margin-top:6px;color:var(--good);font-weight:700', text: `+${r.themeBonus.toFixed(2)} excitement from nearby scenery` }) : null));
         const q = sim.park.nav.queues.get(r.id);
         const cap = Math.max(1, d.capacity * (r.trains ?? 1));
         const wait = Math.round((r.queue.length / cap) * (d.cycle + 20) / 60 * 10) / 10;
@@ -226,7 +226,7 @@ export function openRide(ui: GameUI, id: number) {
             kv('Total profit', formatMoney(st.income - st.runningCostTotal), st.income - st.runningCostTotal >= 0 ? 'good' : 'bad'),
           ),
         );
-        if (!r.entrance || !r.exit) b.append(h('div', { cls: 'sec', style: 'background:#fff3d6' }, h('div', { style: 'font-weight:700', text: 'This ride needs an entrance and an exit.' })));
+        if (!r.entrance || !r.exit) b.append(h('div', { cls: 'sec warn' }, h('div', { style: 'font-weight:700', text: 'This ride needs an entrance and an exit.' })));
       } else if (tab === 'upgrades') {
         b.append(upgradeSection(ui, r, RIDE_UPGRADES, () => ui.wm.wins.get('ride:' + id)?.rerender()));
       } else if (tab === 'stats') {
@@ -927,7 +927,7 @@ export function openQuests(ui: GameUI, tab = 'story') {
         const q = pr.story;
         if (q) {
           const por = h('div', { style: 'width:64px;height:70px;flex:none', html: portraitSVG(q.def.giver, 'happy') });
-          b.append(h('div', { cls: 'sec' }, h('div', { cls: 'row', style: 'flex-wrap:nowrap' }, por, h('div', {}, h('div', { style: 'font:700 11px var(--display);color:var(--c-grape);text-transform:uppercase', text: `Chapter ${q.def.chapter}: ${CHAPTERS[(q.def.chapter ?? 1) - 1].title}` }), h('div', { style: 'font:700 17px var(--display)', text: q.def.title }), h('div', { style: 'font-size:13.5px;font-weight:600;color:var(--c-ink-2)', text: `From ${CHARACTERS[q.def.giver].name}` }))), objRows(q), rewardTxt(q), q.def.hint ? h('div', { cls: 'hint', style: 'margin-top:8px;font-size:13.5px;background:#fff3d6;padding:6px 8px;border-radius:10px', text: q.def.hint }) : null, h('div', { cls: 'row', style: 'margin-top:8px' }, btn('Replay dialog', () => ui.dialog(q.def.intro, q.def.title), 'ghost small', 'play'))));
+          b.append(h('div', { cls: 'sec' }, h('div', { cls: 'row', style: 'flex-wrap:nowrap' }, por, h('div', {}, h('div', { style: 'font:700 11px var(--display);color:var(--grape-light);text-transform:uppercase', text: `Chapter ${q.def.chapter}: ${CHAPTERS[(q.def.chapter ?? 1) - 1].title}` }), h('div', { style: 'font:700 17px var(--display)', text: q.def.title }), h('div', { style: 'font-size:13.5px;font-weight:600;color:var(--c-ink-2)', text: `From ${CHARACTERS[q.def.giver].name}` }))), objRows(q), rewardTxt(q), q.def.hint ? h('div', { cls: 'hint', style: 'margin-top:6px;font-size:13.5px;color:var(--c-ink-2)', text: q.def.hint }) : null, h('div', { cls: 'row', style: 'margin-top:8px' }, btn('Replay dialog', () => ui.dialog(q.def.intro, q.def.title), 'ghost small', 'play'))));
         } else if (pr.storyDone) b.append(h('div', { cls: 'sec', text: 'You completed the story! Bramblewood is the jewel of the county.' }));
         const ch = h('div', { cls: 'sec' }, h('h4', {}, ic('scroll', 16), 'Chapters'));
         for (const c of CHAPTERS) {
@@ -1105,7 +1105,7 @@ export function openCoasterBuilder(ui: GameUI, r: RideEntity) {
       const s = sim.builder.endState(r);
       const head = h('div', { cls: 'sec' });
       if (t.complete) {
-        head.append(h('div', { style: 'font:700 15px var(--display);color:var(--c-grass-d)', text: 'Circuit complete!' }), h('div', { style: 'font-size:13.5px;font-weight:600;color:var(--c-ink-2);margin:4px 0 8px', text: r.entrance && r.exit ? 'Test the ride, then open it.' : 'Place an entrance and exit beside the station.' }), h('div', { cls: 'row' }, btn('Test run', () => {
+        head.append(h('div', { style: 'font:700 15px var(--display);color:var(--good)', text: 'Circuit complete!' }), h('div', { style: 'font-size:13.5px;font-weight:600;color:var(--c-ink-2);margin:4px 0 8px', text: r.entrance && r.exit ? 'Test the ride, then open it.' : 'Place an entrance and exit beside the station.' }), h('div', { cls: 'row' }, btn('Test run', () => {
           const err = sim.rides.test(r);
           if (err) ui.toasts.show(err, err.startsWith('Warning') ? 'info' : 'bad');
           else ui.toasts.show(`Excitement ${r.ratings.excitement.toFixed(2)} · Intensity ${r.ratings.intensity.toFixed(2)}`, 'good', 'test');

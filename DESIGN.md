@@ -103,10 +103,20 @@ procedural, and there are no external art or audio files.
   - income and profit
   - reliability and downtime
   - inspection interval
-  - colors (coasters only; flat rides keep their designed paint schemes)
+  - colors for every ride: three labelled paint slots per flat ride (for
+    example canopy, trim and horses on the carousel), the original scheme or a
+    mixed vehicle palette, and eight preset schemes. The entrance follows the
+    main color.
+  - upgrades
   - demolish
 - [x] Rides break down depending on reliability. Mechanics walk over and repair
       them.
+- [x] One-off ride upgrades, unlocked by level: fast loading, comfort seats,
+      queue entertainment, light show and premium parts. Each has a real effect
+      in the simulation (boarding speed, nausea, queue patience, excitement,
+      wear).
+- [x] Thunderstorms pause tall rides and coasters until the lightning passes,
+      then reopen them, with news items for both.
 
 ### Roller coaster designer
 - [x] At least 3 coaster styles: Steel Looper, Wooden and Junior. Each has its
@@ -120,6 +130,7 @@ procedural, and there are no external art or audio files.
   - sloped turns (helix)
   - bank transitions
   - vertical loop
+  - zero-G roll (a heartline roll over a small hump)
   - chain lift
   - brakes
   - block brakes
@@ -128,13 +139,18 @@ procedural, and there are no external art or audio files.
       and supports that reach the ground automatically.
 - [x] Ghost preview, collision and validity checks, undo and delete of the last
       piece, and auto-complete when the circuit closes.
+- [x] Auto-complete button: plans a route back to the station using the same
+      rules as manual building, avoids turns taken too fast, and adds a brake run
+      before the turns home. If no route exists, it explains what's blocking it.
 - [x] Real train physics: gravity, friction, drag, chain lifts, brakes,
       boosters. Trains can roll back if a hill is too high.
-- [x] Test runs measure speed, G-forces, airtime, drops and inversions.
+- [x] Test runs measure speed, G-forces (at the riders' heart), airtime, drops
+      and inversions. Banked turns lean into the turn and reduce lateral G.
 - [x] Ratings: excitement, intensity and nausea, calculated from the measured
       ride.
 - [x] Graphs of speed, height, vertical G and lateral G over the ride.
-- [x] Multiple trains per coaster, a set number of cars per train, and custom
+- [x] Multiple trains per coaster with block safety (trains hold behind each
+      other and never overlap), a set number of cars per train, and custom
       colors for track, supports and trains.
 - [x] Riders visibly sit in the cars.
 - [x] Guests use the entrance and exit you place next to the station.
@@ -155,13 +171,15 @@ procedural, and there are no external art or audio files.
   - restrooms
   - first aid
   - ATM
+- [x] Shop upgrades: bigger counter, neon signage and combo deals.
 - [x] Item prices are adjustable. Sales depend on weather and temperature
       (drinks and ice cream sell better in heat, umbrellas in rain).
 - [x] Guests visibly carry what they bought: balloons, hats, umbrellas (open
       when it rains), food and drinks. Empty wrappers become litter.
 
 ### Guests
-- [x] Up to about 3000 simulated guests, animated and rendered efficiently.
+- [x] Up to about 3000 simulated guests, animated and rendered efficiently,
+      with six hairstyles and varied clothing, skin and hair colors.
 - [x] Each guest has:
   - money
   - hunger
@@ -200,6 +218,10 @@ procedural, and there are no external art or audio files.
       value and company value.
 - [x] Marketing campaigns: free-entry vouchers, park advertising and ride
       promotion.
+- [x] Fireworks shows (from level 9): booked from the Park window, launched at
+      nightfall with choreographed shells, flash lighting and sound. Guests
+      cheer up and word of mouth brings more visitors the next day. Rain
+      postpones a show.
 - [x] Park rating from 0 to 1000, based on happiness, variety, cleanliness,
       crowding and breakdowns.
 - [x] Calendar with months and seasons. Temperature and weather vary by season.
@@ -226,8 +248,9 @@ procedural, and there are no external art or audio files.
       game. Tickets buy exclusive decorations and boosts.
 - [x] Achievements with a trophy screen.
 - [x] Park star rating (1–5 stars) alongside the 0–1000 park rating.
-- [x] Bright, chunky, playful UI in the style of mobile tycoon games, with
-      large touch-friendly buttons. Touch controls for the camera: drag to
+- [x] Chunky, playful UI in the style of mobile tycoon games on dark glass
+      panels, with large text and icons, compact layouts and touch-friendly
+      buttons. Story pop-ups wait while you're dragging or building. Touch controls for the camera: drag to
       pan, pinch to zoom, two-finger twist to rotate.
 
 ### Game modes
@@ -256,9 +279,13 @@ procedural, and there are no external art or audio files.
 - [x] No console errors in normal play.
 - [ ] Holds 60 fps on High with 1000 or more guests on a mid-range desktop GPU.
       Not measured: the build environment has no GPU. A High-preset frame of the
-      demo park costs about 1,700 draw calls and 1.6M triangles; first launch
-      picks Medium on integrated GPUs and Low on phones.
+      demo park costs about 1,700 draw calls and 1.3M triangles. Trees and
+      guests outside the view are skipped, and Medium/Low redraw shadow maps
+      every 2nd/3rd frame. First launch picks Medium on integrated GPUs and Low
+      on phones.
 - [x] Every window and tool has tooltips and keyboard shortcuts where it makes
       sense.
 - [x] Verified by automated sim tests (pathfinding, coaster physics, ratings,
-      save round-trip) and by screenshot playtests in a headless browser.
+      multi-train spacing, zero-G roll, banking, auto-complete, upgrades, storms,
+      fireworks, save round-trip) and by screenshot playtests in a headless
+      browser.

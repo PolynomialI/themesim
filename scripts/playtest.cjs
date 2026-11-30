@@ -100,8 +100,10 @@ const { chromium } = require('playwright');
     const seq = [['flat_up25', true], ['up25', true], ['up25', true], ['up25', true], ['up25', true], ['up25_flat', true], ['turnM_R'], ['turnM_R'], ['flat_down25'], ['down25'], ['down25'], ['down25'], ['down25'], ['down25_flat'], ['straight'], ['straight'], ['straight'], ['straight'], ['turnM_R'], ['turnM_R']];
     const res = [];
     for (const [t, c] of seq) res.push(s.sim.builder.addPiece(r, t, !!c) ? 1 : 0);
+    // let auto-complete finish whatever the scripted route couldn't (trees differ per map)
+    const auto = r.track.complete ? 'not needed' : s.sim.builder.autoComplete(r) ?? 'ok';
     s.ui.wm.wins.get('builder')?.rerender();
-    return { res: res.join(''), complete: r.track.complete, ent: r.entrance, ex: r.exit };
+    return { res: res.join(''), auto, complete: r.track.complete, ent: r.entrance, ex: r.exit };
   });
   console.log('coaster', JSON.stringify(built));
   await page.waitForTimeout(1000);
