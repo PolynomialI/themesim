@@ -4,6 +4,7 @@
  * seasonal colors, 3 LODs and instanced rendering.
  */
 import * as THREE from 'three';
+import { ViewCull } from './cull';
 import { GeoBuilder } from './geo';
 import { Tex, Leaf } from './assets';
 import { Rng } from '../util/rng';
@@ -497,6 +498,11 @@ export class TreeSystem {
   private dirty = true;
   private lodTimer = 0;
   private lastCam = new THREE.Vector3(1e9, 0, 0);
+  private lastDir = new THREE.Vector3();
+  /** widened view frustum: trees well off screen (and their shadows) are skipped */
+  private cull = new ViewCull();
+  /** stats from the last rebuild */
+  drawn = 0;
   season = 0; // 0..1 through the year
   private leafColors = new Map<number, THREE.Color>();
   foliage = 1;
@@ -603,16 +609,22 @@ export class TreeSystem {
     this.dirty = true;
   }
 
-  update(dt: number, cam: THREE.Vector3, timeSec: number) {
+  update(dt: number, camera: THREE.PerspectiveCamera, timeSec: number) {
     windUniforms.uTime.value = timeSec;
     this.lodTimer -= dt;
-    const moved = cam.distanceToSquared(this.lastCam) > 64;
-    if (!this.dirty && !(moved && this.lodTimer <= 0)) return;
-    this.lodTimer = 0.25;
+    const cam = camera.position;
+    const dir = camera.getWorldDirection(this._dir);
+    // rebuild when the camera has moved or turned noticeably (throttled)
+    const changed = cam.distanceToSquared(this.lastCam) > 36 || dir.dot(this.lastDir) < 0.985;
+    if (!this.dirty && !(changed && this.lodTimer <= 0)) return;
+    this.lodTimer = 0.2;
     this.lastCam.copy(cam);
+    this.lastDir.copy(dir);
     this.dirty = false;
+    this.cull.update(camera, 34);
     this.rebuild(cam);
   }
+  private _dir = new THREE.Vector3();
 
   private rebuild(cam: THREE.Vector3) {
     // count per bucket
@@ -633,6 +645,8 @@ export class TreeSystem {
       const dx = t.x - cam.x;
       const dz = t.z - cam.z;
       const d2 = dx * dx + dz * dz;
+      // skip trees outside the (widened) view; the margin keeps nearby shadow casters
+      if (d2 > 900 && !this.cull.sees(t.x, t.y + 6 * t.scale, t.z, 9 * t.scale + 22)) continue;
       const lod = d2 < near2 ? 0 : d2 < far2 ? 1 : 2;
       const key = `${t.species}:${t.variant}:${lod}`;
       let l = lists.get(key);
@@ -678,6 +692,9 @@ export class TreeSystem {
       b.leaves.instanceMatrix.needsUpdate = true;
       if (b.leaves.instanceColor) b.leaves.instanceColor.needsUpdate = true;
     }
+    let drawn = 0;
+    for (const l of lists.values()) drawn += l.length;
+    this.drawn = drawn;
     void this.leafColors;
   }
 }

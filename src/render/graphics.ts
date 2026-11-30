@@ -224,7 +224,7 @@ export class Graphics {
       const old = this.envRT;
       this.envRT = this.pmrem.fromScene(this.skyScene, 0.02, 0.1, 1000);
       this.scene.environment = this.envRT.texture;
-      this.scene.environmentIntensity = THREE.MathUtils.lerp(1.25, 0.3, sky.nightFactor) * (1 - overcast * 0.3) * T.env;
+      this.scene.environmentIntensity = (THREE.MathUtils.lerp(1.25, 0.3, sky.nightFactor) + sky.twilight * 0.35) * (1 - overcast * 0.3) * T.env;
       this.water?.updateSkyCube(this.renderer, this.skyScene);
       this.sampleHorizon();
       sky.uniforms.showSunDisc.value = showSun;
@@ -251,8 +251,39 @@ export class Graphics {
     if (Number.isFinite(r + g + b)) this.horizon.setRGB(r / 4, g / 4, b / 4);
   }
 
+  private frameNo = 0;
+  private lastShadowTarget = new THREE.Vector3(1e9, 0, 0);
+  private lastShadowSun = new THREE.Vector3();
+
+  /**
+   * On lower presets the shadow map is redrawn every 2nd/3rd frame (moving guests' and
+   * rides' shadows update at 30/20 Hz), but always right away when the view pans or the
+   * sun has moved enough to matter.
+   */
+  private throttleShadows() {
+    const r = this.renderer;
+    const q = this.q;
+    const every = !q.shadows ? 1 : q.preset === 'low' || (q.preset === 'custom' && q.shadows <= 1024) ? 3 : q.preset === 'medium' ? 2 : 1;
+    if (every === 1) {
+      r.shadowMap.autoUpdate = true;
+      return;
+    }
+    r.shadowMap.autoUpdate = false;
+    this.frameNo++;
+    const tgt = this.sun.target.position;
+    const dir = this._sunDir.copy(this.sun.position).sub(tgt).normalize();
+    const moved = tgt.distanceToSquared(this.lastShadowTarget) > 0.01 || dir.dot(this.lastShadowSun) < 0.999998;
+    if (moved || this.frameNo % every === 0) {
+      r.shadowMap.needsUpdate = true;
+      this.lastShadowTarget.copy(tgt);
+      this.lastShadowSun.copy(dir);
+    }
+  }
+  private _sunDir = new THREE.Vector3();
+
   render(dt: number) {
     for (const f of this.onBeforeRender) f(dt);
+    this.throttleShadows();
     if (this.q.reflections && this.water && this.reflectionNeeded()) {
       const hidden = this.reflectionHidden.map((o) => o.visible);
       this.reflectionHidden.forEach((o) => (o.visible = false));

@@ -425,7 +425,7 @@ export class ParkView {
     }, w.pathVersion * 7 + w.terrainVersion, p.entities.size);
     const sunCol = sky.sunColor.clone().multiplyScalar(gfx.sun.intensity * 0.32);
     this.grass.update(gfx.focus, this.time, wt.wind, sunCol, sky.sunDir.y > 0 ? sky.sunDir : sky.moonDir, gfx.horizon.clone().multiplyScalar(0.75), U.uSeason.value);
-    this.trees.update(dt, gfx.camera.position, this.time);
+    this.trees.update(dt, gfx.camera, this.time);
     (this.trees as any).windUniforms;
     // entities
     const ctxBase = { hour: p.clock.hour };
@@ -462,7 +462,7 @@ export class ParkView {
         }
       }
     }
-    this.people.update(sim.guests.list, sim.staff.list, seats, alpha, camPos, this.time, wt.raining);
+    this.people.update(sim.guests.list, sim.staff.list, seats, alpha, gfx.camera, this.time, wt.raining);
     this.fireworks.update(dt, sim.fireworks.show, p.clock.t, gfx.camera, gfx.renderer.getDrawingBufferSize(this.tmpV2).y);
     this.updateParticles(dt);
   }

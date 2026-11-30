@@ -451,6 +451,8 @@ export function buildProp(defId: string, seed: number): ModelInstance {
 // ------------------------------------------------------------------ fences
 
 /** Fence segment along +X from x=0..TILE at the given edge; returns parts */
+const SPIKE = new THREE.ConeGeometry(0.032, 0.1, 4, 1, true);
+
 export function fenceSegment(type: number, mb: ModelBuilder, a: THREE.Vector3, b: THREE.Vector3, ga: number, gb: number) {
   const dir = b.clone().sub(a);
   const len = dir.length();
@@ -488,15 +490,17 @@ export function fenceSegment(type: number, mb: ModelBuilder, a: THREE.Vector3, b
       for (const t of [0, 1]) {
         const p = at(t);
         mb.box(type === 6 ? M.stone(0xd6d0c4) : iron, 0.16, H + 0.1, 0.16, T(p.x, gy(t) + (H + 0.1) / 2, p.z, 0, yaw, 0));
-        if (type === 6) mb.sphere(M.paint(0xd8b050, 0.3, 0.9), 0.1, T(p.x, gy(t) + H + 0.2, p.z), 8, 6);
+        if (type === 6) mb.sphere(M.paint(0xd8b050, 0.3, 0.9), 0.1, T(p.x, gy(t) + H + 0.2, p.z), 7, 5);
       }
       for (const h of [0.15, H - 0.1]) mb.rod(iron, V3(a.x, ga + h, a.z), V3(b.x, gb + h, b.z), 0.025, 6);
+      // pickets are only ~3 cm thick: a 3-sided bar and 4-sided spike read the same as
+      // round ones at any camera distance, for under half the triangles
       const n = Math.round(len / 0.16);
       for (let i = 1; i < n; i++) {
         const t = i / n;
         const p = at(t);
-        mb.rod(iron, V3(p.x, gy(t) + 0.05, p.z), V3(p.x, gy(t) + H, p.z), 0.014, 5);
-        mb.geo(iron, new THREE.ConeGeometry(0.03, 0.1, 5), T(p.x, gy(t) + H + 0.05, p.z));
+        mb.rod(iron, V3(p.x, gy(t) + 0.05, p.z), V3(p.x, gy(t) + H, p.z), 0.015, 3);
+        mb.geo(iron, SPIKE, T(p.x, gy(t) + H + 0.05, p.z, 0, yaw, 0));
       }
       break;
     }

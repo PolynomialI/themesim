@@ -2,6 +2,7 @@
  * Instanced, shader-animated people (guests, staff, riders) and the items they carry.
  */
 import * as THREE from 'three';
+import { ViewCull } from './cull';
 import { GeoBuilder } from './geo';
 import { SHIRT_COLORS, PANTS_COLORS, SKIN_COLORS, HAIR_COLORS, BALLOON_COLORS, Guest } from '../sim/guests';
 import type { Staff } from '../sim/staff';
@@ -17,6 +18,25 @@ interface PartGeo {
   part: number;
   slot: number;
   m: THREE.Matrix4;
+  /** hair pieces: -1 = the hair cap, 1 long, 2 ponytail, 3 bun (shown only for that style) */
+  style?: number;
+}
+
+/**
+ * Hairstyles. The style travels in the hair color attribute (red + 2 * style) so it costs no
+ * extra instance data; the vertex shader hides the pieces a guest doesn't wear.
+ */
+export const HAIR_STYLE = { short: 0, long: 1, ponytail: 2, bun: 3, bald: 4, curly: 5 } as const;
+
+/** a stable hairstyle for a guest */
+export function hairStyleFor(id: number, child: boolean): number {
+  const u = ((id * 2654435761) >>> 0) / 4294967296;
+  if (u < 0.3) return HAIR_STYLE.short;
+  if (u < 0.52) return HAIR_STYLE.long;
+  if (u < 0.66) return HAIR_STYLE.ponytail;
+  if (u < 0.76) return HAIR_STYLE.bun;
+  if (u < 0.86) return child ? HAIR_STYLE.short : HAIR_STYLE.bald;
+  return HAIR_STYLE.curly;
 }
 
 function capsule(r: number, len: number, seg: number) {
@@ -49,7 +69,14 @@ function buildPersonGeometry(detail: number): THREE.BufferGeometry {
   // neck, head, hair
   parts.push({ g: new THREE.CylinderGeometry(0.05, 0.055, 0.1, seg), part: 0, slot: 2, m: T(0, 1.53, 0) });
   parts.push({ g: new THREE.SphereGeometry(0.115, seg + 2, seg), part: 0, slot: 2, m: T(0, 1.66, 0.0, 0, 0, 0, 0.92, 1.05, 1) });
-  parts.push({ g: new THREE.SphereGeometry(0.125, seg + 2, seg, 0, Math.PI * 2, 0, Math.PI * 0.55), part: 0, slot: 3, m: T(0, 1.665, -0.012, -0.25, 0, 0, 0.95, 1, 1) });
+  parts.push({ g: new THREE.SphereGeometry(0.125, seg + 2, seg, 0, Math.PI * 2, 0, Math.PI * 0.55), part: 0, slot: 3, style: -1, m: T(0, 1.665, -0.012, -0.25, 0, 0, 0.95, 1, 1) });
+  // long hair: a shell down the back of the head to the shoulders
+  parts.push({ g: new THREE.CylinderGeometry(0.118, 0.138, 0.3, seg + 2, 1, true, Math.PI * 0.55, Math.PI * 0.9), part: 0, slot: 3, style: 1, m: T(0, 1.56, -0.012, 0, 0, 0, 1, 1, 0.92) });
+  // ponytail, gathered at the back and hanging down
+  parts.push({ g: capsule(0.04, 0.16, seg), part: 0, slot: 3, style: 2, m: T(0, 1.58, -0.155, 0.35, 0, 0) });
+  parts.push({ g: new THREE.SphereGeometry(0.03, seg, Math.max(3, seg >> 1)), part: 0, slot: 3, style: 2, m: T(0, 1.69, -0.125) });
+  // bun high on the back of the head
+  parts.push({ g: new THREE.SphereGeometry(0.062, seg, Math.max(3, seg >> 1)), part: 0, slot: 3, style: 3, m: T(0, 1.76, -0.085) });
   if (detail >= 1) {
     for (const s of [-1, 1]) parts.push({ g: new THREE.SphereGeometry(0.016, 5, 4), part: 0, slot: 5, m: T(s * 0.04, 1.68, 0.103) });
     parts.push({ g: new THREE.SphereGeometry(0.018, 5, 4), part: 0, slot: 2, m: T(0, 1.645, 0.112) });
@@ -58,6 +85,7 @@ function buildPersonGeometry(detail: number): THREE.BufferGeometry {
   const b = new GeoBuilder();
   const partAttr: number[] = [];
   const slotAttr: number[] = [];
+  const styleAttr: number[] = [];
   for (const p of parts) {
     const before = b.vcount;
     b.addGeometry(p.g, p.m);
@@ -65,18 +93,21 @@ function buildPersonGeometry(detail: number): THREE.BufferGeometry {
     for (let i = 0; i < n; i++) {
       partAttr.push(p.part);
       slotAttr.push(p.slot);
+      styleAttr.push(p.style ?? 0);
     }
     p.g.dispose();
   }
   const g = b.build();
   g.setAttribute('aPart', new THREE.Float32BufferAttribute(partAttr, 1));
   g.setAttribute('aSlot', new THREE.Float32BufferAttribute(slotAttr, 1));
+  g.setAttribute('aStyle', new THREE.Float32BufferAttribute(styleAttr, 1));
   return g;
 }
 
 const PERSON_VERT_PARS = /* glsl */ `
 attribute float aPart;
 attribute float aSlot;
+attribute float aStyle;
 attribute vec3 iShirt;
 attribute vec3 iPants;
 attribute vec3 iSkin;
@@ -91,6 +122,15 @@ const PERSON_DEFORM = /* glsl */ `
   float ph = iAnim.x;
   float walk = iAnim.y;
   float pose = iAnim.z;
+  // hairstyle: show only this guest's hair pieces
+  float hstyle = floor(iHair.r * 0.5);
+  vec3 pos = position;
+  vec3 headC = vec3(0.0, 1.66, 0.0);
+  if (aStyle > 0.5 && abs(aStyle - hstyle) > 0.5) pos = headC;
+  if (aStyle < -0.5) {
+    if (abs(hstyle - 4.0) < 0.5) pos = headC; // bald
+    else if (hstyle > 4.5) pos = headC + (pos - headC) * vec3(1.2, 1.14, 1.2); // curly volume
+  }
   mat3 R = mat3(1.0);
   vec3 pivot = vec3(0.0);
   if (aPart > 0.5 && aPart < 2.5) {
@@ -120,7 +160,7 @@ function inject(sh: THREE.WebGLProgramParametersWithUniforms, depth: boolean) {
     vs = vs.replace(
       '#include <begin_vertex>',
       `${PERSON_DEFORM}
-      vec3 transformed = (R * (position - pivot) + pivot) * iAnim.w;`,
+      vec3 transformed = (R * (pos - pivot) + pivot) * iAnim.w;`,
     );
   } else {
     vs = vs
@@ -132,8 +172,9 @@ function inject(sh: THREE.WebGLProgramParametersWithUniforms, depth: boolean) {
       )
       .replace(
         '#include <begin_vertex>',
-        `vec3 transformed = (R * (position - pivot) + pivot) * iAnim.w;
-        vPCol = aSlot < 0.5 ? iShirt : aSlot < 1.5 ? iPants : aSlot < 2.5 ? iSkin : aSlot < 3.5 ? iHair : aSlot < 4.5 ? vec3(0.08) : vec3(0.02);`,
+        `vec3 transformed = (R * (pos - pivot) + pivot) * iAnim.w;
+        vec3 hairCol = vec3(iHair.r - hstyle * 2.0, iHair.g, iHair.b);
+        vPCol = aSlot < 0.5 ? iShirt : aSlot < 1.5 ? iPants : aSlot < 2.5 ? iSkin : aSlot < 3.5 ? hairCol : aSlot < 4.5 ? vec3(0.08) : vec3(0.02);`,
       );
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vPCol;')
@@ -186,14 +227,14 @@ class PersonBatch {
   begin() {
     this.n = 0;
   }
-  push(m: THREE.Matrix4, shirt: THREE.Color, pants: THREE.Color, skin: THREE.Color, hair: THREE.Color, ph: number, walk: number, pose: number, scale: number) {
+  push(m: THREE.Matrix4, shirt: THREE.Color, pants: THREE.Color, skin: THREE.Color, hair: THREE.Color, ph: number, walk: number, pose: number, scale: number, hairStyle = 0) {
     if (this.n >= this.cap) return;
     const i = this.n++;
     this.mesh.setMatrixAt(i, m);
     this.shirt.setXYZ(i, shirt.r, shirt.g, shirt.b);
     this.pants.setXYZ(i, pants.r, pants.g, pants.b);
     this.skin.setXYZ(i, skin.r, skin.g, skin.b);
-    this.hair.setXYZ(i, hair.r, hair.g, hair.b);
+    this.hair.setXYZ(i, hair.r + hairStyle * 2, hair.g, hair.b);
     this.anim.setXYZW(i, ph, walk, pose, scale);
   }
   end() {
@@ -308,7 +349,19 @@ export class PeopleView {
     this.near.mesh.castShadow = d >= 1;
   }
 
-  update(guests: Guest[], staff: Staff[], seats: SeatAssignment[], alpha: number, cam: THREE.Vector3, time: number, raining: boolean) {
+  /** widened view frustum for skipping off-screen people */
+  private cull = new ViewCull();
+  private itemColors = new Map<string, THREE.Color>();
+  private plushColors = [0xb07848, 0xf2f2f2, 0xd8a8c0, 0x4a4a4a].map((c) => new THREE.Color(c));
+  private staffColors = new Map<string, THREE.Color>();
+  private mascotColors = [0xf2f2f2, 0xe8902a, 0x8a5a3a].map((c) => new THREE.Color(c));
+  /** guests drawn last frame (for the FPS overlay / debugging) */
+  drawn = 0;
+
+  update(guests: Guest[], staff: Staff[], seats: SeatAssignment[], alpha: number, camera: THREE.PerspectiveCamera, time: number, raining: boolean) {
+    const cam = camera.position;
+    this.cull.update(camera, 16);
+    let drawn = 0;
     const near = this.near;
     const far = this.far;
     near.begin();
@@ -329,6 +382,8 @@ export class PeopleView {
       const dx = x - cam.x;
       const dz = z - cam.z;
       const d2 = dx * dx + dz * dz;
+      if (g.id !== this.selectedId && d2 > 100 && !this.cull.sees(x, y + 1, z, 4)) continue;
+      drawn++;
       const sitting = g.state === 'sitting';
       q.setFromAxisAngle(this.up, g.heading);
       v.set(x, y + (sitting ? -0.35 : 0), z);
@@ -338,7 +393,7 @@ export class PeopleView {
       const walk = g.moving ? 1 : 0;
       const pose = sitting ? 1 : g.state === 'watching' ? 2 : 0;
       const batch = d2 < nearD2 ? near : far;
-      batch.push(m, SHIRTS[g.colors[0]], PANTS[g.colors[1]], SKINS[g.colors[2]], HAIRS[g.colors[3]], ph, walk, pose, g.height);
+      batch.push(m, SHIRTS[g.colors[0]], PANTS[g.colors[1]], SKINS[g.colors[2]], HAIRS[g.colors[3]], ph, walk, pose, g.height, g.hat >= 0 ? HAIR_STYLE.short : hairStyleFor(g.id, g.height < 0.85));
       if (g.id === this.selectedId) {
         this.ring.position.set(x, y + 0.05, z);
         selFound = true;
@@ -368,16 +423,19 @@ export class PeopleView {
         const hx = x + Math.sin(g.heading + 1.3) * 0.24 * hs;
         const hz = z + Math.cos(g.heading + 1.3) * 0.24 * hs;
         m.compose(v.set(hx, y + 1.0 * hs, hz), q, s.set(1, I.kind === 'drink' ? 1.4 : 0.8, 1));
-        this.food.push(m, new THREE.Color(I.color ?? 0xffffff));
+        let fc = this.itemColors.get(g.holding);
+        if (!fc) this.itemColors.set(g.holding, (fc = new THREE.Color(I.color ?? 0xffffff)));
+        this.food.push(m, fc);
       }
       if (g.plush >= 0) {
         const hx = x + Math.sin(g.heading - 1.0) * 0.2 * hs;
         const hz = z + Math.cos(g.heading - 1.0) * 0.2 * hs;
         m.makeTranslation(hx, y + 1.1 * hs, hz);
-        this.plush.push(m, new THREE.Color([0xb07848, 0xf2f2f2, 0xd8a8c0, 0x4a4a4a][g.plush]));
+        this.plush.push(m, this.plushColors[g.plush]);
       }
     }
     this.ring.visible = selFound;
+    this.drawn = drawn;
     // staff
     for (const st of staff) {
       const x = st.px + (st.x - st.px) * alpha;
@@ -385,9 +443,11 @@ export class PeopleView {
       const z = st.pz + (st.z - st.pz) * alpha;
       q.setFromAxisAngle(this.up, st.heading);
       m.compose(v.set(x, y, z), q, s.setScalar(1));
-      const shirt = new THREE.Color(STAFF[st.type].color);
+      if (st.id + 100000 !== this.selectedId && !this.cull.sees(x, y + 1, z, 4)) continue;
+      let shirt = this.staffColors.get(st.type);
+      if (!shirt) this.staffColors.set(st.type, (shirt = new THREE.Color(STAFF[st.type].color)));
       const ent = st.type === 'entertainer';
-      const mascotCol = new THREE.Color([0xf2f2f2, 0xe8902a, 0x8a5a3a][st.costume]);
+      const mascotCol = this.mascotColors[st.costume] ?? this.mascotColors[0];
       const ph = time * 7 + st.id;
       const pose = ent && !st.moving ? 2 : 0;
       near.push(m, ent ? mascotCol : shirt, ent ? mascotCol : PANTS[0], ent ? mascotCol : SKINS[(st.id * 3) % SKINS.length], HAIRS[st.id % HAIRS.length], ph, st.moving ? 1 : 0, pose, ent ? 1.08 : 1);
@@ -396,7 +456,9 @@ export class PeopleView {
         this.mascotHeads.push(m, mascotCol);
       } else {
         m.compose(v.set(x, y + 1.68, z), q, s.setScalar(1));
-        this.caps.push(m, shirt.clone().multiplyScalar(0.7));
+        let cap = this.staffColors.get(st.type + ':cap');
+        if (!cap) this.staffColors.set(st.type + ':cap', (cap = shirt.clone().multiplyScalar(0.7)));
+        this.caps.push(m, cap);
       }
       if (st.id + 100000 === this.selectedId) {
         this.ring.position.set(x, y + 0.05, z);
@@ -413,7 +475,7 @@ export class PeopleView {
       const g = sa.guest;
       m.compose(wp.add(this.v.set(0, -0.48 * g.height, 0).applyQuaternion(wq)), wq, ws.setScalar(1));
       const thrill = (sa as any).thrill ?? 0;
-      this.riders.push(m, SHIRTS[g.colors[0]], PANTS[g.colors[1]], SKINS[g.colors[2]], HAIRS[g.colors[3]], time * 2 + g.id, 0, thrill > 0.5 && g.id % 3 === 0 ? 3 : 1, g.height);
+      this.riders.push(m, SHIRTS[g.colors[0]], PANTS[g.colors[1]], SKINS[g.colors[2]], HAIRS[g.colors[3]], time * 2 + g.id, 0, thrill > 0.5 && g.id % 3 === 0 ? 3 : 1, g.height, g.hat >= 0 ? HAIR_STYLE.short : hairStyleFor(g.id, g.height < 0.85));
     }
     near.end();
     far.end();

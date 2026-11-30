@@ -51,6 +51,8 @@ const NIGHT_APPLY = /* glsl */ `
   texColor += vec3(0.6, 0.7, 1.0) * pow(max(md, 0.0), 400.0) * 0.08 * nightFactor * (1.0 - cloudA * 0.7);
 `;
 
+const _blueHour = new THREE.Color(0.55, 0.62, 0.95);
+
 export class SkySystem {
   readonly sky: Sky;
   readonly sunDir = new THREE.Vector3(0, 1, 0);
@@ -64,6 +66,8 @@ export class SkySystem {
   readonly fogColor = new THREE.Color();
   readonly ambientColor = new THREE.Color();
   ambientIntensity = 0.3;
+  /** 0..1, peaks while the sun is just below or above the horizon */
+  twilight = 0;
   exposure = 0.55;
   private t = 0;
 
@@ -156,16 +160,20 @@ export class SkySystem {
     // sun color: warm near horizon
     const warm = 1 - smoothstep(0.0, 0.45, sy);
     this.sunColor.setRGB(1, lerp(0.97, 0.62, warm), lerp(0.92, 0.38, warm));
-    const sunUp = smoothstep(-0.04, 0.1, sy);
+    // the sun is bright as soon as it clears the horizon (golden hour), not only once it's high
+    const sunUp = smoothstep(-0.05, 0.07, sy);
     this.sunIntensity = sunUp * lerp(3.2, 1.0, overcast) * lerp(1, 0.6, warm);
     // moonlight takes over at night
     if (sy < 0) {
       this.sunColor.setRGB(0.55, 0.65, 1.0);
       this.sunIntensity = 0.32 * this.nightFactor * (1 - overcast * 0.7) * smoothstep(-0.05, 0.15, this.moonDir.y);
     }
-    // ambient fill (in addition to environment map)
+    // ambient fill (in addition to environment map). Around sunrise and sunset the sky itself
+    // is still bright: a soft blue "blue hour" fill keeps the park readable in twilight.
+    this.twilight = smoothstep(-0.22, -0.03, sy) * (1 - smoothstep(0.02, 0.18, sy));
     this.ambientColor.setRGB(lerp(0.75, 0.35, this.nightFactor), lerp(0.82, 0.42, this.nightFactor), lerp(0.95, 0.7, this.nightFactor));
-    this.ambientIntensity = lerp(0.3, 0.32, this.nightFactor) + overcast * 0.3;
+    this.ambientColor.lerp(_blueHour, this.twilight * 0.7);
+    this.ambientIntensity = lerp(0.3, 0.32, this.nightFactor) + overcast * 0.3 + this.twilight * 0.6;
     // fog: matches horizon tone
     const day = new THREE.Color(0.62, 0.72, 0.84);
     const dusk = new THREE.Color(0.78, 0.6, 0.5);
@@ -173,7 +181,7 @@ export class SkySystem {
     const storm = new THREE.Color(0.42, 0.45, 0.5);
     this.fogColor.copy(day).lerp(dusk, warm * sunUp * 0.8).lerp(night, this.nightFactor).lerp(storm.multiplyScalar(1 - this.nightFactor * 0.85), overcast * 0.8);
     // eye adaptation
-    this.exposure = lerp(1.25, 1.9, this.nightFactor) * lerp(1, 1.2, overcast) * lerp(1.18, 1, smoothstep(0.05, 0.4, this.sunDir.y));
+    this.exposure = lerp(1.25, 1.9, this.nightFactor) * lerp(1, 1.2, overcast) * lerp(1.18, 1, smoothstep(0.05, 0.4, this.sunDir.y)) * (1 + this.twilight * 0.22);
     void clamp;
   }
 }
