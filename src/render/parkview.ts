@@ -1,6 +1,7 @@
 /**
  * ParkView: keeps all visual systems in sync with the simulation.
  */
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import * as THREE from 'three';
 import { GameSim } from '../sim/game';
 import { TILE, World } from '../sim/world';
@@ -34,9 +35,27 @@ interface EntityVisual {
   holder?: THREE.Group;
   /** colors the flat ride model was built with */
   paintKey?: string;
+  /** static scenery drawn through its chunk's merged batch (the original stays for picking) */
+  batch?: string;
   portals?: THREE.Object3D[];
   coaster?: CoasterView;
 }
+
+/** a prop can join a merged batch if it is made only of ordinary meshes */
+function batchable(o: THREE.Object3D): boolean {
+  let ok = true;
+  o.traverse((c) => {
+    const any = c as any;
+    if (any.isInstancedMesh || any.isPoints || any.isLine || any.isSprite || any.isSkinnedMesh || any.isLight) ok = false;
+    if (any.isMesh && Array.isArray(any.material)) ok = false;
+  });
+  return ok;
+}
+
+const PORTAL_FLOOR = {
+  entrance: new THREE.MeshStandardMaterial({ color: 0x5a7a9a, roughness: 0.8 }),
+  exit: new THREE.MeshStandardMaterial({ color: 0x8a6a6a, roughness: 0.8 }),
+};
 
 const paintKey = (r: RideEntity) => `${r.colors.a}:${r.colors.b}:${r.colors.c}`;
 
@@ -62,6 +81,9 @@ export class ParkView {
   private fenceChunks = new Map<number, THREE.Group>();
   private visuals = new Map<number, EntityVisual>();
   readonly fireworks: FireworksView;
+  /** merged static scenery per 16x16-tile chunk */
+  private batches = new Map<string, { group: THREE.Group; members: Set<number> }>();
+  private dirtyBatches = new Set<string>();
   readonly overlay: OverlayView;
   private tmpV2 = new THREE.Vector2();
   private gate: THREE.Group | null = null;
@@ -256,6 +278,11 @@ export class ParkView {
       this.placeRoot(e, holder);
       v.root.add(holder);
       v.holder = holder;
+      // still scenery and shops are drawn through a merged per-chunk batch
+      if ((e.kind === 'scenery' || e.kind === 'shop') && !v.inst.update && batchable(holder)) {
+        holder.visible = false;
+        this.joinBatch(v, e);
+      }
     }
     if (e.kind === 'ride') this.buildPortals(v, e);
     this.visuals.set(e.id, v);
@@ -276,7 +303,7 @@ export class ParkView {
       g.rotation.y = dirAngle(pt.dir);
       // floor
       const mb = new ModelBuilder();
-      const fm = new THREE.Mesh(new THREE.BoxGeometry(TILE - 0.2, 0.2, TILE - 0.2), new THREE.MeshStandardMaterial({ color: kind === 'entrance' ? 0x5a7a9a : 0x8a6a6a, roughness: 0.8 }));
+      const fm = new THREE.Mesh(new THREE.BoxGeometry(TILE - 0.2, 0.2, TILE - 0.2), PORTAL_FLOOR[kind]);
       fm.position.y = 0.05;
       fm.receiveShadow = true;
       g.add(fm);
@@ -285,12 +312,22 @@ export class ParkView {
       v.root.add(g);
       v.portals.push(g);
     }
+    // gates never move: draw them through the chunk batch, keep the originals for picking
+    if (v.portals.length && v.portals.every(batchable)) {
+      for (const g of v.portals) g.visible = false;
+      if (v.batch) this.dirtyBatches.add(v.batch);
+      else this.joinBatch(v, r);
+    }
   }
 
   removeEntity(e: Entity) {
     const v = this.visuals.get(e.id);
     if (!v) return;
     if (e.kind === 'tree') this.trees.remove(e.id);
+    if (v.batch) {
+      this.batches.get(v.batch)?.members.delete(e.id);
+      this.dirtyBatches.add(v.batch);
+    }
     this.root.remove(v.root);
     disposeTree(v.root);
     this.visuals.delete(e.id);
@@ -322,6 +359,60 @@ export class ParkView {
     this.placeRoot(r, holder);
     v.root.add(holder);
     v.holder = holder;
+  }
+
+  private joinBatch(v: EntityVisual, e: Entity) {
+    v.batch = `${Math.floor(e.x / 16)}:${Math.floor(e.z / 16)}`;
+    let b = this.batches.get(v.batch);
+    if (!b) this.batches.set(v.batch, (b = { group: new THREE.Group(), members: new Set() }));
+    b.members.add(e.id);
+    this.dirtyBatches.add(v.batch);
+  }
+
+  /** Merge every static prop of a chunk into one mesh per material */
+  private rebuildBatch(key: string) {
+    const b = this.batches.get(key);
+    if (!b) return;
+    for (const m of b.group.children) (m as THREE.Mesh).geometry.dispose();
+    b.group.clear();
+    if (!b.members.size) {
+      this.root.remove(b.group);
+      this.batches.delete(key);
+      return;
+    }
+    const parts = new Map<string, { mat: THREE.Material; geos: THREE.BufferGeometry[]; cast: boolean; receive: boolean }>();
+    for (const id of b.members) {
+      const v = this.visuals.get(id);
+      if (!v) continue;
+      // rides contribute their entrance and exit gates; scenery and shops their whole model
+      const objs = v.e.kind === 'ride' ? v.portals ?? [] : v.holder ? [v.holder] : [];
+      for (const obj of objs) {
+      obj.updateMatrixWorld(true);
+      obj.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || Array.isArray(m.material)) return;
+        const g = m.geometry;
+        const attrs = Object.keys(g.attributes).sort().join(',');
+        const k = `${m.material.uuid}|${attrs}|${g.index ? 1 : 0}|${m.castShadow ? 1 : 0}${m.receiveShadow ? 1 : 0}`;
+        let p = parts.get(k);
+        if (!p) parts.set(k, (p = { mat: m.material, geos: [], cast: m.castShadow, receive: m.receiveShadow }));
+        const c = g.clone();
+        c.applyMatrix4(m.matrixWorld);
+        p.geos.push(c);
+      });
+      }
+    }
+    for (const p of parts.values()) {
+      const merged = p.geos.length === 1 ? p.geos[0] : mergeGeometries(p.geos, false);
+      if (p.geos.length > 1) for (const g of p.geos) g.dispose();
+      if (!merged) continue;
+      const mesh = new THREE.Mesh(merged, p.mat);
+      mesh.castShadow = p.cast;
+      mesh.receiveShadow = p.receive;
+      mesh.matrixAutoUpdate = false;
+      b.group.add(mesh);
+    }
+    if (!b.group.parent) this.root.add(b.group);
   }
 
   // ------------------------------------------------------------------ fences
@@ -390,6 +481,11 @@ export class ParkView {
     }
     this.paths.update(6);
     if (w.dirtyFences.size) this.rebuildFences();
+    for (const k of this.dirtyBatches) {
+      this.rebuildBatch(k);
+      this.dirtyBatches.delete(k);
+      break; // one chunk per frame
+    }
     this.overlay.update(dt, w.terrainVersion * 100000 + w.pathVersion);
     // environment
     const wt = sim.weather;

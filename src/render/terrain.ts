@@ -3,6 +3,7 @@
  * MeshStandardMaterial (grass / dirt / sand / rock with triplanar cliffs, wetness, seasons,
  * build grid and selection overlays). Also builds the surrounding countryside.
  */
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import * as THREE from 'three';
 import { World, TILE, Own } from '../sim/world';
 import { Tex, MacroNoise } from './assets';
@@ -383,6 +384,7 @@ export class TerrainView {
       return lerp(hh, w.waterLevel + 0.5, smoothstep(ext * TILE - 140, ext * TILE, cheb));
     };
     const CH = 32;
+    const sides = new Map<string, THREE.BufferGeometry[]>();
     for (let bz = -ext; bz < S + ext; bz += CH)
       for (let bx = -ext; bx < S + ext; bx += CH) {
         // skip blocks fully inside the map
@@ -415,11 +417,23 @@ export class TerrainView {
         g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
         g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
         g.setIndex(idx);
-        g.computeBoundingSphere();
-        const m = new THREE.Mesh(g, mat);
-        m.receiveShadow = true;
-        grp.add(m);
+        // the countryside never changes: merge its blocks into one mesh per side and corner
+        const ew = bx < 0 ? 'w' : bx + CH > S ? 'e' : '';
+        const ns = bz < 0 ? 'n' : bz + CH > S ? 's' : '';
+        // long sides split in thirds so the camera can still cull most of the ring
+        const side = `${ew}${ns}:${ew && !ns ? Math.floor((bz + ext) / 96) : !ew && ns ? Math.floor((bx + ext) / 96) : 0}`;
+        let list = sides.get(side);
+        if (!list) sides.set(side, (list = []));
+        list.push(g);
       }
+    for (const geos of sides.values()) {
+      const g = geos.length === 1 ? geos[0] : mergeGeometries(geos, false)!;
+      if (geos.length > 1) for (const x of geos) x.dispose();
+      g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, mat);
+      m.receiveShadow = true;
+      grp.add(m);
+    }
     // far ground ring under the fog
     const far = new THREE.Mesh(
       new THREE.RingGeometry(total * TILE * 0.45, 9000, 64, 1),

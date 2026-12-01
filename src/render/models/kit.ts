@@ -73,11 +73,15 @@ export class ModelBuilder {
     grp.name = name;
     for (const [mat, b] of this.parts) {
       if (b.empty) continue;
-      const mesh = new THREE.Mesh(b.build(), mat);
+      const geo = b.build();
+      const mesh = new THREE.Mesh(geo, mat);
       const sm = mat as THREE.MeshStandardMaterial;
       const transparent = sm.transparent;
       const glowing = !!sm.emissive && sm.emissive.getHex() !== 0 && sm.emissiveMap == null && sm.color.equals(sm.emissive);
-      mesh.castShadow = this.castShadow && !transparent && !glowing && !(mat as any).userData?.noShadow;
+      // parts smaller than a football cast shadows nobody can see, but each costs a draw call
+      geo.computeBoundingSphere();
+      const tiny = (geo.boundingSphere?.radius ?? 1) < 0.3;
+      mesh.castShadow = this.castShadow && !transparent && !glowing && !tiny && !(mat as any).userData?.noShadow;
       mesh.receiveShadow = true;
       grp.add(mesh);
     }
