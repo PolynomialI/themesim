@@ -38,6 +38,7 @@ procedural, and there are no external art or audio files.
 - [x] Settings persist between sessions.
 - [x] Physical sky with a sun that moves through a full day/night cycle.
 - [x] At night, lamps, ride lights and signs glow (with bloom).
+- [x] Drifting cloud shadows on partly cloudy days.
 - [x] Clouds; weather that changes the light (sunny, cloudy, overcast, rain,
       thunderstorm with lightning); rain particles and wet-looking ground.
 - [x] Animated water shader with waves, reflections, shoreline foam and depth
@@ -59,6 +60,9 @@ procedural, and there are no external art or audio files.
 - [x] Follow camera for any guest or staff member.
 - [x] Hotkeys: build menus, rotate (R), cancel (Esc), pause (Space), speeds
       (1–4), and toggle UI (F1).
+- [x] Photo mode (K): hidden interface, orbit camera, depth of field, seven
+      colour filters, freeze time, hide guests, and save the picture as a PNG.
+- [x] Interface size from 80% to 130% (Settings, or Ctrl +/−).
 
 ### Land
 - [x] Map of 128 × 128 tiles. Terrain heights are set at tile corners, so slopes
@@ -121,6 +125,11 @@ procedural, and there are no external art or audio files.
 ### Roller coaster designer
 - [x] At least 3 coaster styles: Steel Looper, Wooden and Junior. Each has its
       own track, supports, trains and allowed pieces.
+- [x] Log flume (from level 7), built in the same designer: a wooden trough on
+      timber trestles with flowing water and log boats. The current carries
+      boats along level channel, water drag slows them after a drop, and
+      splashdowns throw spray, play a sound and raise excitement. Riders get
+      soaked: happier in hot weather, unhappy in the cold.
 - [x] Track pieces:
   - station
   - straights
@@ -179,7 +188,8 @@ procedural, and there are no external art or audio files.
 
 ### Guests
 - [x] Up to about 3000 simulated guests, animated and rendered efficiently,
-      with six hairstyles and varied clothing, skin and hair colors.
+      with six hairstyles and varied clothing, skin and hair colors. New
+      thoughts pop up over nearby guests' heads as icon bubbles.
 - [x] Each guest has:
   - money
   - hunger
@@ -225,6 +235,10 @@ procedural, and there are no external art or audio files.
 - [x] Park rating from 0 to 1000, based on happiness, variety, cleanliness,
       crowding and breakdowns.
 - [x] Calendar with months and seasons. Temperature and weather vary by season.
+- [x] Map overlays draped over land and paths: crowding, happiness, litter,
+      reach (walking distance to the nearest ride or shop) and beauty, with
+      legends. A clickable minimap shows paths, rides, guests and the camera's
+      view (N toggles the map, O cycles overlays).
 - [x] Awards, and a news and notification feed with click-to-locate.
 
 ### Scenery
@@ -279,9 +293,10 @@ procedural, and there are no external art or audio files.
 - [x] No console errors in normal play.
 - [ ] Holds 60 fps on High with 1000 or more guests on a mid-range desktop GPU.
       Not measured: the build environment has no GPU. A High-preset frame of the
-      demo park costs about 1,700 draw calls and 1.3M triangles. Trees and
-      guests outside the view are skipped, and Medium/Low redraw shadow maps
-      every 2nd/3rd frame. First launch picks Medium on integrated GPUs and Low
+      demo park costs about 1,380 draw calls and 1.4M triangles. Static
+      scenery, shops and ride gates are merged per area, trees and guests
+      outside the view are skipped, and Medium/Low redraw shadow maps every
+      2nd/3rd frame. First launch picks Medium on integrated GPUs and Low
       on phones.
 - [x] Every window and tool has tooltips and keyboard shortcuts where it makes
       sense.
