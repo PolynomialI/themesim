@@ -2,6 +2,7 @@
  * In-game UI: HUD, quest tracker, toolbar, build drawer, news, modals (dialog, level up, quest
  * complete, confirm), cursor tips and floating money.
  */
+import { MapDock } from './minimap';
 import './ui.css';
 import type { Session } from '../game/session';
 import { h, ic, btn, bar, WindowManager, Toasts, installTooltips } from './dom';
@@ -27,6 +28,8 @@ interface Modal {
 }
 
 export class GameUI {
+  /** minimap and map overlays */
+  map!: MapDock;
   wm: WindowManager;
   toasts: Toasts;
   private hud!: HTMLElement;
@@ -61,6 +64,10 @@ export class GameUI {
     }
     this.buildHud();
     this.buildToolbar();
+    this.map = new MapDock(s);
+    root.append(this.map.el);
+    this.map.onToggle = (open) => (this.wm.rightInset = open && window.innerWidth > 900 ? 176 : 0);
+    this.map.onToggle(this.map.isOpen);
     this.tracker = h('div', { cls: 'quest-tracker' });
     this.newsEl = h('div', { cls: 'news' });
     this.tipEl = h('div', { cls: 'cursor-tip' });
@@ -749,6 +756,7 @@ export class GameUI {
   update(dt: number) {
     this.t += dt;
     this.wm.tick(dt);
+    this.map.update(dt);
     const pr = this.sim.prog;
     // queued dialogs / level ups (held back while the player is building or dragging)
     if (!this.modalOpen() && !this.s.busy()) {

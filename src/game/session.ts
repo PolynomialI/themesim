@@ -420,6 +420,12 @@ export class Session {
       case 'KeyG':
         this.view.terrain.U.uGrid.value = this.view.terrain.U.uGrid.value ? 0 : 1;
         break;
+      case 'KeyN':
+        this.ui.map.toggle();
+        break;
+      case 'KeyO':
+        this.ui.map.cycleOverlay();
+        break;
       case 'KeyB':
         this.ui.toggleDrawer('bulldoze');
         break;

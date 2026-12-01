@@ -15,6 +15,7 @@ import { buildProp, buildParkGate, buildRidePortal, fenceSegment, ModelInstance 
 import { buildShop } from './models/shops';
 import { buildRide, rideMainColor, RideAnimCtx } from './models/rides';
 import { FireworksView } from './fireworks';
+import { OverlayView } from './overlay';
 import { ModelBuilder } from './models/kit';
 import { Entity, RideEntity, footprintSize } from '../sim/entities';
 import { def, RideDef } from '../data/defs';
@@ -61,6 +62,7 @@ export class ParkView {
   private fenceChunks = new Map<number, THREE.Group>();
   private visuals = new Map<number, EntityVisual>();
   readonly fireworks: FireworksView;
+  readonly overlay: OverlayView;
   private tmpV2 = new THREE.Vector2();
   private gate: THREE.Group | null = null;
   private rain: THREE.InstancedMesh;
@@ -89,6 +91,7 @@ export class ParkView {
     this.root.add(this.terrain.group, this.water.mesh, this.trees.group, this.paths.group, this.fences, this.people.group);
     gfx.scene.add(this.root);
     this.fireworks = new FireworksView(this.root);
+    this.overlay = new OverlayView(sim, this.root);
     this.fireworks.onSound = (id, vol) => p.events.emit('sound', { id, vol });
     CoasterView.onSplash = (x, y, z, k) => {
       const d = gfx.camera.position.distanceTo(new THREE.Vector3(x, y, z));
@@ -387,6 +390,7 @@ export class ParkView {
     }
     this.paths.update(6);
     if (w.dirtyFences.size) this.rebuildFences();
+    this.overlay.update(dt, w.terrainVersion * 100000 + w.pathVersion);
     // environment
     const wt = sim.weather;
     gfx.updateEnvironment(p.clock.hour, p.clock.yearFrac, wt.cloud, wt.overcast, dt, dt);

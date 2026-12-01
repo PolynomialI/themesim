@@ -364,6 +364,26 @@ table.fin tr.total td { font-weight: 800; border-top: 1px solid var(--c-line); }
 .diff.Easy { background: var(--c-grass); }
 .diff.Medium { background: var(--c-orange); }
 .diff.Hard { background: var(--c-red); }
+/* ---------------------------------------------------------------- map dock */
+.mapdock { position: absolute; top: 56px; right: 10px; width: 164px; display: flex; flex-direction: column; gap: 5px; align-items: stretch; }
+.mm-frame { position: relative; background: var(--glass); border: 1px solid var(--glass-edge); border-radius: 14px; padding: 6px; box-shadow: 0 8px 20px rgba(0,0,0,.4); backdrop-filter: blur(6px); }
+.mm-canvas { display: block; width: 150px; height: 150px; border-radius: 9px; cursor: crosshair; image-rendering: pixelated; touch-action: none; }
+.mm-toggle { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; border-radius: 8px; border: none; background: rgba(10,14,24,.7); color: #fff; display: grid; place-items: center; cursor: pointer; }
+.mm-toggle .ic { width: 18px; height: 18px; }
+.mapdock.closed .mm-frame { padding: 0; width: 40px; height: 40px; align-self: flex-end; }
+.mapdock.closed .mm-canvas { display: none; }
+.mapdock.closed .mm-toggle { top: 5px; right: 5px; }
+.mm-chips { display: flex; gap: 3px; justify-content: space-between; background: var(--glass); border: 1px solid var(--glass-edge); border-radius: 12px; padding: 3px; backdrop-filter: blur(6px); }
+.mapdock.closed .mm-chips { align-self: flex-end; }
+.mm-chip { width: 29px; height: 29px; border-radius: 9px; border: none; background: transparent; display: grid; place-items: center; cursor: pointer; color: var(--c-ink-2); }
+.mm-chip:hover { background: rgba(255,255,255,.08); }
+.mm-chip.on { background: var(--c-sky); color: #fff; }
+.mm-chip .ic { width: 19px; height: 19px; }
+.mm-legend { background: var(--glass); border: 1px solid var(--glass-edge); border-radius: 12px; padding: 5px 8px 6px; color: var(--c-ink); backdrop-filter: blur(6px); }
+.mm-lt { font: 700 13.5px var(--display); margin-bottom: 3px; }
+.mm-ramp { height: 9px; border-radius: 5px; }
+.mm-ll { display: flex; justify-content: space-between; font: 600 11.5px var(--font); color: var(--c-ink-2); margin-top: 2px; }
+.ui-hidden .mapdock { display: none !important; }
 .fw-banner { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; gap: 6px; align-items: center; animation: toastin .25s ease-out; }
 .fw-banner .fw-x { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--glass-edge); background: rgba(14,19,31,.85); color: #fff; display: grid; place-items: center; cursor: pointer; }
 .fps { position: absolute; right: 10px; bottom: 10px; font: 700 12px var(--display); color: #fff; background: rgba(0,0,0,.5); padding: 2px 8px; border-radius: 8px; pointer-events: none; }
@@ -401,5 +421,8 @@ table.fin tr.total td { font-weight: 800; border-top: 1px solid var(--c-line); }
   .news { display: none; }
   .park-title { display: none; }
   .win { width: calc(100vw - 20px) !important; left: 10px !important; }
+  .mapdock { top: auto; bottom: 64px; width: 128px; }
+  .mm-canvas { width: 114px; height: 114px; }
+  .mm-chip { width: 22px; height: 24px; }
   .mainmenu .logo { font-size: 56px; }
 }

@@ -111,6 +111,8 @@ export class WindowManager {
   wins = new Map<string, Win>();
   private z = 10;
   private cascade = 0;
+  /** space kept free on the right (the map dock) when placing new windows */
+  rightInset = 0;
   constructor(private root: HTMLElement) {}
 
   open(o: WinOpts): Win {
@@ -125,7 +127,7 @@ export class WindowManager {
     if (o.color) el.style.setProperty('--hb', o.color);
     el.style.width = (o.width ?? 380) + 'px';
     const W = window.innerWidth;
-    const x = o.x ?? Math.max(10, W - (o.width ?? 380) - 20 - (this.cascade % 5) * 26);
+    const x = o.x ?? Math.max(10, W - (o.width ?? 380) - 20 - this.rightInset - (this.cascade % 5) * 26);
     const y = o.y ?? 84 + (this.cascade % 5) * 26;
     this.cascade++;
     el.style.left = x + 'px';
