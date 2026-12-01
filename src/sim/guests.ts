@@ -6,7 +6,7 @@ import type { Park } from './park';
 import { TILE, Addon, Own } from './world';
 import { UNREACHABLE } from './nav';
 import { DX, DZ, clamp, lerp } from '../util/math';
-import { ITEMS, def, ShopDef, RideDef } from '../data/defs';
+import { ITEMS, def, ShopDef, RideDef, COASTER } from '../data/defs';
 import { RideEntity, ShopEntity, shopFront, hasUpgrade, rideAvailable } from './entities';
 
 export type GuestState =
@@ -27,7 +27,7 @@ export type ThoughtKind =
   | 'ride_fun' | 'ride_great' | 'ride_boring' | 'ride_scary' | 'ride_sick' | 'ride_expensive' | 'ride_queue' | 'ride_broken'
   | 'hungry' | 'thirsty' | 'toilet' | 'tired' | 'sick' | 'lost' | 'litter' | 'vomit' | 'crowded' | 'rain' | 'beautiful'
   | 'expensive_item' | 'great_value' | 'cant_find' | 'no_money' | 'park_expensive' | 'park_great' | 'want_go_home'
-  | 'yum' | 'refreshing' | 'entertainer' | 'night' | 'vandal' | 'clean' | 'ride_storm' | 'fireworks';
+  | 'yum' | 'refreshing' | 'entertainer' | 'night' | 'vandal' | 'clean' | 'ride_storm' | 'fireworks' | 'ride_splash' | 'ride_cold';
 
 export interface Thought {
   k: ThoughtKind;
@@ -381,6 +381,8 @@ export class GuestSystem {
     let score = rt.excitement * 2 - dist * 0.12 - waitMin * 1.5 - ridden * 3.5 + Math.random() * 3 + r.hype;
     if (rt.intensity < g.intensityMin) score -= 3;
     if (r.id === g.lastRide) score -= 8;
+    // water rides draw crowds in the heat and empty out in the cold
+    if (r.rideType === 'tracked' && COASTER.get(r.styleId ?? '')?.water) score += clamp(((p as any).weather?.temperature ?? 20) - 18, -10, 14) * 0.2;
     return score;
   }
 
@@ -703,11 +705,17 @@ export class GuestSystem {
     let fun = rt.excitement * 6 - Math.max(0, rt.intensity - g.intensityMax) * 8;
     if (rt.intensity < g.intensityMin) fun -= 6;
     if (hasUpgrade(r, 'comfort')) fun += 4;
+    // water rides soak their riders: bliss in a heatwave, miserable in the cold
+    const temp: number = (p as any).weather?.temperature ?? 20;
+    const soaked = r.rideType === 'tracked' && !!COASTER.get(r.styleId ?? '')?.water && (r.stats.splashes ?? 0) > 0;
+    if (soaked) fun += temp >= 22 ? 6 : temp < 12 ? -7 : 0;
     g.nausea = clamp(g.nausea + rt.nausea * 9 * (6 / (g.nauseaTol + 2)), 0, 100);
     g.energy = Math.max(0, g.energy - 2);
     g.happiness = clamp(g.happiness + fun * 0.6, 0, 100);
     g.funMemory = clamp(fun, -20, 40);
-    if (rt.intensity > g.intensityMax + 0.3) this.think(g, 'ride_scary', r.id);
+    if (soaked && temp >= 22) this.think(g, 'ride_splash', r.id);
+    else if (soaked && temp < 12) this.think(g, 'ride_cold', r.id);
+    else if (rt.intensity > g.intensityMax + 0.3) this.think(g, 'ride_scary', r.id);
     else if (g.nausea > 55) this.think(g, 'ride_sick', r.id);
     else if (rt.excitement >= 5.5) this.think(g, 'ride_great', r.id);
     else if (rt.excitement < 1.8) this.think(g, 'ride_boring', r.id);

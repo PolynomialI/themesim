@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { nextState, PIECE, statesEqual, trackStates, sampleTrack } from '../src/sim/track';
 import { testRun, buildPath } from '../src/sim/coaster';
 import { COASTER } from '../src/data/defs';
-import { sampleCircuit } from './helpers';
+import { sampleCircuit, flumeCircuit } from './helpers';
 
 describe('track', () => {
   it('straight advances one tile', () => {
@@ -64,5 +64,14 @@ describe('track', () => {
     expect(r.maxLatG).toBeLessThanOrEqual(base.maxLatG + 0.25);
     expect(r.excitement).toBeGreaterThan(base.excitement);
     console.log(JSON.stringify({ roll: true, maxSpeed: r.maxSpeed, posG: r.maxPosG, negG: r.maxNegG, latG: r.maxLatG, exc: r.excitement, int: r.intensity }));
+  });
+  it('log flume floats, splashes down and rates as a family thrill ride', () => {
+    const t = flumeCircuit();
+    const r = testRun(t, COASTER.get('flume')!, 1, () => 0);
+    console.log(JSON.stringify({ flume: true, ok: r.ok, reason: r.reason, v: +r.maxSpeed.toFixed(1), splashes: r.splashes, time: +r.rideTime.toFixed(0), exc: r.excitement, int: r.intensity, nau: r.nausea, lat: +r.maxLatG.toFixed(2) }));
+    expect(r.ok).toBe(true);
+    expect(r.splashes).toBe(1);
+    expect(r.excitement).toBeGreaterThan(2.5);
+    expect(r.intensity).toBeLessThan(7);
   });
 });

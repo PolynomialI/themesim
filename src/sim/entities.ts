@@ -92,6 +92,7 @@ export interface RideStats {
   drops?: number;
   highestDrop?: number;
   inversions?: number;
+  splashes?: number;
   maxHeight?: number;
   graph?: { t: number; v: number; h: number; vg: number; lg: number }[];
 }

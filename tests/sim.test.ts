@@ -110,4 +110,32 @@ describe('simulation', () => {
     while (p.clock.hour < 12 || p.clock.t < until + DAY_SECONDS / 2) g.tick(0.5);
     expect(g.fireworks.blocker()).toBeNull();
   });
+
+  it('a flume soaks its riders: welcome in a heatwave, miserable in the cold', () => {
+    const { g } = setupPark();
+    const p = g.park;
+    const { x: ex, z: ez } = p.world.parkEntrance;
+    const r = g.builder.createCoaster('flume', ex + 6, ez - 20, 0, 1)!;
+    expect(r).toBeTruthy();
+    r.stats.splashes = 1;
+    const guest = () => {
+      const gst = g.guests.list.find((x) => x.state !== 'gone') ?? (g.guests as any).spawn();
+      return gst;
+    };
+    for (let i = 0; i < 20 * 30; i++) g.tick(0.05);
+    const a = guest();
+    a.state = 'riding';
+    g.weather.temperature = 29;
+    a.happiness = 50;
+    g.guests.rideFinished(a, r);
+    const hot = a.happiness;
+    expect(a.thoughts.some((t: any) => t.k === 'ride_splash')).toBe(true);
+    a.state = 'riding';
+    g.weather.temperature = 6;
+    a.happiness = 50;
+    a.lastRide = 0;
+    g.guests.rideFinished(a, r);
+    expect(a.happiness).toBeLessThan(hot);
+    expect(a.thoughts.some((t: any) => t.k === 'ride_cold')).toBe(true);
+  });
 });

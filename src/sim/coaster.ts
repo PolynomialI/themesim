@@ -107,6 +107,11 @@ export interface TrainState {
 }
 
 /** One physics step for a train. Returns sample index of lead car. */
+/** a water ride boat moving faster than this (m/s) at the bottom of a drop makes a splash */
+export const SPLASH_SPEED = 7;
+/** quadratic drag coefficient of a boat ploughing through the channel (1/m) */
+const WATER_DRAG = 0.11;
+
 /** distance (m) a train keeps behind the one ahead when held by the block system */
 export const SAFE_GAP = 3;
 
@@ -135,6 +140,15 @@ export function stepTrain(path: CoasterPath, style: CoasterStyle, tr: TrainState
   if (onChain && tr.v < CHAIN_SPEED) tr.v = Math.min(CHAIN_SPEED, tr.v + 6 * dt);
   if (onBoost && tr.v < BOOST_SPEED) tr.v = Math.min(BOOST_SPEED, tr.v + 9 * dt);
   if (onBrake && tr.v > BRAKE_SPEED) tr.v = Math.max(BRAKE_SPEED, tr.v - 7 * dt);
+  if (style.water && !onChain && !onStation && slope > -0.1) {
+    // water drag: a boat hitting the run-out after a drop sheds most of its speed in a
+    // few boat lengths (that's the splash)
+    tr.v -= WATER_DRAG * tr.v * Math.abs(tr.v) * dt;
+  }
+  if (style.flow && !onChain && !onStation && slope < 0.05 && tr.v < style.flow) {
+    // water current carries boats along level and falling channel
+    tr.v = Math.min(style.flow, tr.v + 1.6 * dt);
+  }
   if (onStation) {
     // station drive tyres: hold station speed
     if (tr.v > STATION_SPEED) tr.v = Math.max(STATION_SPEED, tr.v - 8 * dt);
@@ -163,6 +177,8 @@ export interface TestResult {
   drops: number;
   highestDrop: number;
   inversions: number;
+  /** water rides: drops that end in a splash (boat still fast at the bottom) */
+  splashes?: number;
   maxHeight: number;
   excitement: number;
   intensity: number;
@@ -203,6 +219,7 @@ export function testRun(track: TrackData, style: CoasterStyle, cars: number, gro
     intensity: 0,
     nausea: 0,
     graph: [],
+    splashes: 0,
   };
   if (!track.complete) {
     res.reason = 'The circuit is not complete.';
@@ -258,6 +275,7 @@ export function testRun(track: TrackData, style: CoasterStyle, cars: number, gro
       if (dh > 2) {
         res.drops++;
         res.highestDrop = Math.max(res.highestDrop, dh);
+        if (style.water && tr.v > SPLASH_SPEED) res.splashes!++;
       }
     }
     graphT += dt;
@@ -300,6 +318,7 @@ export function computeRatings(r: TestResult, sceneryBonus: number) {
     Math.min(r.drops, 8) * 0.22 +
     Math.min(r.highestDrop, 50) * 0.035 +
     r.inversions * 0.55 +
+    Math.min(r.splashes ?? 0, 4) * 0.5 +
     Math.min(r.airtime, 6) * 0.35 +
     Math.min(r.length / 450, 1) * 1.1 +
     Math.min(r.maxLatG, 1.6) * 0.55 +

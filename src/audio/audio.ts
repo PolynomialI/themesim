@@ -286,6 +286,12 @@ export class AudioEngine {
         // crackle as the stars burn
         for (let k = 0; k < 7; k++) this.noiseBurst(0.035, 3500 + Math.random() * 2500, 0.07 * vol, 'bandpass', 0.35 + Math.random() * 1.3, 3, this.ambBus);
         break;
+      case 'splash':
+        // a boat hitting the run-out: low thump, then a hiss of falling spray
+        this.noiseBurst(0.25, 220, 0.6 * vol, 'lowpass', 0, 0.8);
+        this.noiseBurst(1.4, 2600, 0.32 * vol, 'highpass', 0.03, 0.6);
+        this.noiseBurst(0.9, 900, 0.22 * vol, 'bandpass', 0.15, 0.9);
+        break;
       case 'fw_salute':
         this.noiseBurst(0.9, 600, 0.9 * vol, 'lowpass', 0, 0.6, this.ambBus);
         this.noiseBurst(2.2, 110, 0.7 * vol, 'lowpass', 0.02, 0.7, this.ambBus);

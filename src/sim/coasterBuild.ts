@@ -4,7 +4,7 @@
  */
 import type { Park } from './park';
 import type { RideSystem } from './rides';
-import { COASTER, COASTER_RIDE_DEFS, UNLOCK_LEVEL } from '../data/defs';
+import { COASTER, COASTER_RIDE_DEFS, UNLOCK_LEVEL, CoasterStyle } from '../data/defs';
 import { PIECE, PieceDef, TrackState, nextState, statesEqual, compatible, pieceEnvelope, trackStates, PIECES } from './track';
 import { RideEntity } from './entities';
 import { DX, DZ } from '../util/math';
@@ -15,6 +15,13 @@ export interface PieceCheck {
   reason?: string;
   cost: number;
   end?: TrackState;
+}
+
+/** Style-specific piece rules beyond inversions and steep slopes */
+export function styleAllows(style: CoasterStyle, pd: PieceDef): boolean {
+  if (style.banking === false && (pd.bankIn || pd.bankOut)) return false;
+  if (style.boosters === false && pd.flag === 'booster') return false;
+  return true;
 }
 
 export class CoasterBuilder {
@@ -102,6 +109,7 @@ export class CoasterBuilder {
     const style = COASTER.get(r.styleId!)!;
     if (pd.inversion && !style.inversions) return { ok: false, reason: `${style.name} can't go upside down`, cost: 0 };
     if (pd.steep && !style.steep) return { ok: false, reason: `${style.name} can't take steep slopes`, cost: 0 };
+    if (!styleAllows(style, pd)) return { ok: false, reason: `${style.name} can't use that piece`, cost: 0 };
     if (!this.featureUnlocked(pd.feature)) return { ok: false, reason: `Unlocks at level ${UNLOCK_LEVEL[pd.feature!]}`, cost: 0 };
     const s = this.endState(r);
     if (!compatible(s, pd)) return { ok: false, reason: 'Doesn\'t fit here', cost: 0 };
@@ -227,7 +235,7 @@ export class CoasterBuilder {
     if (w.pathType[bi] && goal.h - 0.6 < w.pathH[bi] + (w.pathSlope[bi] >= 0 ? 1 : 0) + 2.6) return { error: 'Trains can\'t reach the station: a path runs right behind it. Move the path back a tile.' };
     if (w.occ[bi] && w.occ[bi] !== r.id) return { error: 'Trains can\'t reach the station: something is built right behind it.' };
     const basic = new Set(['straight', 'turnS_L', 'turnS_R', 'turnM_L', 'turnM_R', 'turnL_L', 'turnL_R', 'flat_up25', 'up25', 'up25_flat', 'flat_down25', 'down25', 'down25_flat']);
-    const candidates = PIECES.filter((pd) => pd.id !== 'station' && !pd.flag && !pd.inversion && !pd.id.startsWith('helix') && !(pd.steep && !style.steep) && this.featureUnlocked(pd.feature));
+    const candidates = PIECES.filter((pd) => pd.id !== 'station' && !pd.flag && !pd.inversion && !pd.id.startsWith('helix') && !(pd.steep && !style.steep) && styleAllows(style, pd) && this.featureUnlocked(pd.feature));
     const brakes = PIECE.get('brakes')!;
     const piecesFor = (s: TrackState) => {
       const out = candidates.filter((pd) => compatible(s, pd) && (basic.has(pd.id) || s.slope !== 0 || s.bank !== 0) && !(s.bank === 0 && pd.bankOut !== 0));
@@ -410,7 +418,7 @@ export class CoasterBuilder {
   available(r: RideEntity): PieceDef[] {
     const s = this.endState(r);
     const style = COASTER.get(r.styleId!)!;
-    return PIECES.filter((pd) => compatible(s, pd) && pd.id !== 'station' && !(pd.inversion && !style.inversions) && !(pd.steep && !style.steep));
+    return PIECES.filter((pd) => compatible(s, pd) && pd.id !== 'station' && !(pd.inversion && !style.inversions) && !(pd.steep && !style.steep) && styleAllows(style, pd));
   }
 
   rebuildOccupancy(r: RideEntity) {

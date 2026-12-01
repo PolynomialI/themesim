@@ -153,11 +153,22 @@ export interface CoasterStyle {
   friction: number;
   runningCost: number;
   reliability: number;
+  /** boats float in a water channel */
+  water?: boolean;
+  /** speed (m/s) the water current carries boats at on level or falling track */
+  flow?: number;
+  /** banked turns allowed (default true) */
+  banking?: boolean;
+  /** launch boosters allowed (default true) */
+  boosters?: boolean;
+  /** most trains/boats on the circuit at once (default 3) */
+  maxTrains?: number;
 }
 
 export const COASTERS: CoasterStyle[] = [
   { id: 'junior', name: 'Junior Coaster', costPerPiece: 70, stationCost: 1200, inversions: false, steep: false, maxCars: 6, seatsPerCar: 4, railColor: 0xe8483a, supportColor: 0xf2c94c, carColor: 0x3a8ee8, desc: 'Gentle family coaster. No steep drops or inversions.', icon: 'coaster', friction: 0.012, runningCost: 60, reliability: 0.9 },
   { id: 'steel', name: 'Steel Looper', costPerPiece: 120, stationCost: 2000, inversions: true, steep: true, maxCars: 8, seatsPerCar: 4, railColor: 0x2f6fd6, supportColor: 0xe9e9ee, carColor: 0xd83a3a, desc: 'Tubular steel track capable of loops, steep drops and high speeds.', icon: 'loop', friction: 0.008, runningCost: 110, reliability: 0.85 },
+  { id: 'flume', name: 'Log Flume', costPerPiece: 80, stationCost: 1500, inversions: false, steep: true, maxCars: 1, seatsPerCar: 4, railColor: 0x8a5a32, supportColor: 0x6e4b2c, carColor: 0x7a4a26, desc: 'Hollow logs drift along a wooden water channel, climb a lift and plunge into a huge splash. Big hit on hot days.', icon: 'flume', friction: 0.02, runningCost: 70, reliability: 0.9, water: true, flow: 2.8, banking: false, boosters: false, maxTrains: 5 },
   { id: 'wooden', name: 'Wooden Coaster', costPerPiece: 95, stationCost: 1700, inversions: false, steep: true, maxCars: 7, seatsPerCar: 4, railColor: 0x9a6a3a, supportColor: 0xb88a58, carColor: 0x8a2a2a, desc: 'A rattling classic on a lattice of timber. Steep drops, lots of airtime.', icon: 'wooden', friction: 0.014, runningCost: 90, reliability: 0.86 },
 ];
 
@@ -247,7 +258,7 @@ export const UNLOCK_LEVEL: Record<string, number> = {
   // rides
   cups: 2, bumper: 3, ferris: 5, swings: 6, haunted: 8, scrambler: 9, ship: 11, obstower: 13, droptower: 16,
   // coasters
-  coaster_junior: 4, coaster_wooden: 10, coaster_steel: 14,
+  coaster_junior: 4, coaster_flume: 7, coaster_wooden: 10, coaster_steel: 14,
   // scenery
   flowerbed_mixed: 2, planter: 2, birdbath: 3, statue_spiral: 3, tree_palm: 4, flagpole: 2, topiary: 5,
   tree_cherry: 6, statue_hero: 6, barrels: 7, pumpkins: 7, fountain: 8, gazebo: 9, statue_globe: 10,

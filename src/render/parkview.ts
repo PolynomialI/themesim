@@ -90,6 +90,10 @@ export class ParkView {
     gfx.scene.add(this.root);
     this.fireworks = new FireworksView(this.root);
     this.fireworks.onSound = (id, vol) => p.events.emit('sound', { id, vol });
+    CoasterView.onSplash = (x, y, z, k) => {
+      const d = gfx.camera.position.distanceTo(new THREE.Vector3(x, y, z));
+      if (d < 220) p.events.emit('sound', { id: 'splash', vol: Math.min(1, (1.2 - d / 200) * (0.5 + k * 0.5)) });
+    };
     gfx.reflectionHidden = [this.people.group, this.paths.group, this.fences];
     this.grass.setLevel(gfx.q.grass, this.root);
     if (this.grass.mesh) gfx.reflectionHidden.push(this.grass.mesh);
@@ -426,6 +430,7 @@ export class ParkView {
     const sunCol = sky.sunColor.clone().multiplyScalar(gfx.sun.intensity * 0.32);
     this.grass.update(gfx.focus, this.time, wt.wind, sunCol, sky.sunDir.y > 0 ? sky.sunDir : sky.moonDir, gfx.horizon.clone().multiplyScalar(0.75), U.uSeason.value);
     this.trees.update(dt, gfx.camera, this.time);
+    CoasterView.tick(dt);
     (this.trees as any).windUniforms;
     // entities
     const ctxBase = { hour: p.clock.hour };
@@ -449,7 +454,7 @@ export class ParkView {
           }
         } else if (v.coaster) {
           const rt = sim.rides.rt.get(e.id);
-          v.coaster.updateTrains(rt?.path, rt?.trains);
+          v.coaster.updateTrains(rt?.path, rt?.trains, this.time, dt);
           if (rt?.trains) {
             rt.trains.forEach((t, ti) => {
               const sm = v.coaster!.seatMap[ti] ?? [];

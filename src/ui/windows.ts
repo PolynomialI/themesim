@@ -18,6 +18,7 @@ import { Guest, ThoughtKind, SHIRT_COLORS } from '../sim/guests';
 import { PIECE, PIECES, PieceDef, nextState } from '../sim/track';
 import { CoasterView } from '../render/coasterview';
 import { PortalTool, PatrolTool } from '../game/tools';
+import { styleAllows } from '../sim/coasterBuild';
 import { FLAT_RIDE_PAINT, PAINT_PRESETS, hexCss } from '../render/models/rides';
 import { PRESETS, applyPreset, saveQuality, QualitySettings } from '../render/quality';
 import { saveGame, listSaves, loadGame, deleteSave, exportSave, importSave } from '../game/saves';
@@ -121,6 +122,8 @@ function thoughtText(ui: GameUI, k: ThoughtKind, ref: number): { text: string; i
     clean: ['Such a clean park!', 'broom'],
     ride_storm: [`${n} is closed until the storm passes.`, 'storm'],
     fireworks: ['Wow, what a fireworks show!', 'sparkle'],
+    ride_splash: [`Splash! ${n} was perfect on a hot day.`, 'drink'],
+    ride_cold: [`Brr, I got soaked on ${n} and now I'm freezing.`, 'snow'],
   };
   const [text, iconName] = T[k] ?? ['...', 'info'];
   return { text, icon: iconName };
@@ -251,6 +254,7 @@ export function openRide(ui: GameUI, id: number) {
               kv('Highest drop', `${(st.highestDrop ?? 0).toFixed(1)} m`),
               kv('Drops', String(st.drops ?? 0)),
               kv('Inversions', String(st.inversions ?? 0)),
+              ...(COASTER.get(r.styleId!)?.water ? [kv('Splashdowns', String(st.splashes ?? 0))] : []),
               kv('Max vertical G', `${(st.maxPosG ?? 1).toFixed(2)} g`, (st.maxPosG ?? 1) > 5 ? 'bad' : ''),
               kv('Min vertical G', `${(st.maxNegG ?? 1).toFixed(2)} g`),
               kv('Max lateral G', `${(st.maxLatG ?? 0).toFixed(2)} g`, (st.maxLatG ?? 0) > 2.3 ? 'bad' : ''),
@@ -282,8 +286,8 @@ export function openRide(ui: GameUI, id: number) {
           b.append(
             h('div', { cls: 'sec' },
               h('h4', {}, ic('coaster', 16), 'Trains'),
-              h('div', { cls: 'row spread' }, 'Trains', stepper(() => String(r.trains), () => { r.trains = Math.max(1, (r.trains ?? 1) - 1); sim.rides.resetCoaster(r); sim.park.events.emit('entityChanged', r); }, () => { r.trains = Math.min(3, (r.trains ?? 1) + 1); sim.rides.resetCoaster(r); sim.park.events.emit('entityChanged', r); })),
-              h('div', { cls: 'row spread', style: 'margin-top:8px' }, 'Cars per train', stepper(() => String(r.carsPerTrain), () => { r.carsPerTrain = Math.max(2, (r.carsPerTrain ?? 4) - 1); r.ratings.measured = false; sim.rides.resetCoaster(r); sim.park.events.emit('entityChanged', r); }, () => { const max = Math.min(style.maxCars, Math.floor((sim.builder.stationTiles(r).length * 4 - 1) / 2.6)); r.carsPerTrain = Math.min(max, (r.carsPerTrain ?? 4) + 1); r.ratings.measured = false; sim.rides.resetCoaster(r); sim.park.events.emit('entityChanged', r); })),
+              h('div', { cls: 'row spread' }, 'Trains', stepper(() => String(r.trains), () => { r.trains = Math.max(1, (r.trains ?? 1) - 1); sim.rides.resetCoaster(r); sim.park.events.emit('entityChanged', r); }, () => { r.trains = Math.min(style.maxTrains ?? 3, (r.trains ?? 1) + 1); sim.rides.resetCoaster(r); sim.park.events.emit('entityChanged', r); })),
+              h('div', { cls: 'row spread', style: 'margin-top:8px' }, 'Cars per train', stepper(() => String(r.carsPerTrain), () => { r.carsPerTrain = Math.max(Math.min(2, style.maxCars), (r.carsPerTrain ?? 4) - 1); r.ratings.measured = false; sim.rides.resetCoaster(r); sim.park.events.emit('entityChanged', r); }, () => { const max = Math.min(style.maxCars, Math.floor((sim.builder.stationTiles(r).length * 4 - 1) / 2.6)); r.carsPerTrain = Math.min(max, (r.carsPerTrain ?? 4) + 1); r.ratings.measured = false; sim.rides.resetCoaster(r); sim.park.events.emit('entityChanged', r); })),
             ),
           );
           b.append(colorSection(r, () => sim.park.events.emit('entityChanged', r), [
@@ -1150,6 +1154,7 @@ export function openCoasterBuilder(ui: GameUI, r: RideEntity) {
             if (p.id === 'station') continue;
             if (p.inversion && !style.inversions) continue;
             if (p.steep && !style.steep) continue;
+            if (!styleAllows(style, p)) continue;
             const ok = avail.has(p.id);
             const locked = !sim.builder.featureUnlocked(p.feature);
             const bt = h('button', { cls: 'btn small ' + (ok && !locked ? 'ghost' : 'ghost'), style: `min-height:34px;font-size:14.5px;${ok && !locked ? '' : 'opacity:.4'}`, text: p.name + (locked ? ` (Lv ${UNLOCK_LEVEL[p.feature!]})` : '') }) as HTMLButtonElement;

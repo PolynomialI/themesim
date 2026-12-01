@@ -92,6 +92,7 @@ export class RideSystem {
       drops: res.drops,
       highestDrop: res.highestDrop,
       inversions: res.inversions,
+      splashes: res.splashes,
       maxHeight: res.maxHeight,
       graph: res.graph,
     });
