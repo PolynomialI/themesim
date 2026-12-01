@@ -77,6 +77,7 @@ export class PhotoMode {
     this.wasPaused = this.s.paused;
     if (this.freeze) this.s.paused = true;
     this.s.gfx.photo.dof = this.dof;
+    this.s.view.showThoughts = false;
     this.s.audio.play('open');
   }
 
@@ -88,6 +89,7 @@ export class PhotoMode {
     this.s.paused = this.wasPaused;
     this.s.ui.speedChanged();
     this.s.gfx.photo.dof = false;
+    this.s.view.showThoughts = true;
     this.s.gfx.setGrade({});
     this.setGuests(true);
     this.filter = 'none';

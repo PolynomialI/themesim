@@ -17,6 +17,8 @@ import { buildShop } from './models/shops';
 import { buildRide, rideMainColor, RideAnimCtx } from './models/rides';
 import { FireworksView } from './fireworks';
 import { OverlayView } from './overlay';
+import { CloudShadows } from './clouds';
+import { ThoughtBubbles } from './thoughts';
 import { ModelBuilder } from './models/kit';
 import { Entity, RideEntity, footprintSize } from '../sim/entities';
 import { def, RideDef } from '../data/defs';
@@ -85,6 +87,10 @@ export class ParkView {
   private batches = new Map<string, { group: THREE.Group; members: Set<number> }>();
   private dirtyBatches = new Set<string>();
   readonly overlay: OverlayView;
+  readonly clouds: CloudShadows;
+  readonly thoughts: ThoughtBubbles;
+  /** thought bubbles over guests' heads (off in photo mode) */
+  showThoughts = true;
   private tmpV2 = new THREE.Vector2();
   private gate: THREE.Group | null = null;
   private rain: THREE.InstancedMesh;
@@ -114,6 +120,8 @@ export class ParkView {
     gfx.scene.add(this.root);
     this.fireworks = new FireworksView(this.root);
     this.overlay = new OverlayView(sim, this.root);
+    this.clouds = new CloudShadows(this.root, gfx.sun);
+    this.thoughts = new ThoughtBubbles(this.root);
     this.fireworks.onSound = (id, vol) => p.events.emit('sound', { id, vol });
     CoasterView.onSplash = (x, y, z, k) => {
       const d = gfx.camera.position.distanceTo(new THREE.Vector3(x, y, z));
@@ -492,6 +500,7 @@ export class ParkView {
     gfx.updateEnvironment(p.clock.hour, p.clock.yearFrac, wt.cloud, wt.overcast, dt, dt);
     const sky = gfx.sky;
     setNightFactor(sky.lightsOn);
+    this.clouds.update(dt, gfx.focus, sky.sunDir, wt.cloud, wt.overcast, wt.wind);
     this.paths.setNight(sky.lightsOn);
     const wu = this.water.material.uniforms;
     wu.uTime.value += dt;
@@ -568,6 +577,7 @@ export class ParkView {
       }
     }
     this.people.update(sim.guests.list, sim.staff.list, seats, alpha, gfx.camera, this.time, wt.raining);
+    this.thoughts.update(sim.guests.list, gfx.camera, p.clock.t, this.showThoughts && this.people.group.visible);
     this.fireworks.update(dt, sim.fireworks.show, p.clock.t, gfx.camera, gfx.renderer.getDrawingBufferSize(this.tmpV2).y);
     this.updateParticles(dt);
   }
