@@ -5,7 +5,7 @@
 import { MapDock } from './minimap';
 import './ui.css';
 import type { Session } from '../game/session';
-import { h, ic, btn, bar, WindowManager, Toasts, installTooltips } from './dom';
+import { h, ic, btn, bar, WindowManager, Toasts, installTooltips, uiZoom } from './dom';
 import { icon } from './icons';
 import { portraitSVG } from './portraits';
 import { thumbnail, swatch } from './thumbs';
@@ -123,9 +123,10 @@ export class GameUI {
       });
       speed.append(b);
     }
+    const photo = btn('', () => s.photo.toggle(), 'ghost round', 'camera', 'Photo mode (K)');
     const gear = btn('', () => W.openSettings(this), 'ghost round', 'gear', 'Settings');
     const menu = btn('', () => W.openGameMenu(this), 'ghost round', 'menu', 'Menu');
-    this.hud = h('div', { cls: 'hud-top' }, lvl, title, money, tickets, guests, rating, h('div', { cls: 'hud-spacer' }), h('div', { cls: 'hud-right' }, date, speed, gear, menu));
+    this.hud = h('div', { cls: 'hud-top' }, lvl, title, money, tickets, guests, rating, h('div', { cls: 'hud-spacer' }), h('div', { cls: 'hud-right' }, date, speed, photo, gear, menu));
     this.root.append(this.hud);
     Object.assign(this.els, { lvl, lvlIn, name, stars, money, tickets, guests, rating, date, speed });
     this.speedChanged();
@@ -492,14 +493,14 @@ export class GameUI {
     this.tipEl.style.display = 'block';
     this.tipEl.textContent = t.tip;
     this.tipEl.classList.toggle('bad', t.tipBad);
-    this.tipEl.style.left = x + 'px';
-    this.tipEl.style.top = y + 'px';
+    this.tipEl.style.left = x / uiZoom + 'px';
+    this.tipEl.style.top = y / uiZoom + 'px';
   }
 
   floaty(text: string, x: number, y: number) {
     const f = h('div', { cls: 'floaty', text });
-    f.style.left = x - 20 + 'px';
-    f.style.top = y - 20 + 'px';
+    f.style.left = x / uiZoom - 20 + 'px';
+    f.style.top = y / uiZoom - 20 + 'px';
     this.root.append(f);
     setTimeout(() => f.remove(), 1500);
   }

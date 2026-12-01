@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import type { GameUI } from './gameui';
-import { h, ic, btn, bar, kv, toggle, stepper } from './dom';
+import { h, ic, btn, bar, kv, toggle, stepper, uiZoom, setUiZoom } from './dom';
 import { icon } from './icons';
 import { portraitSVG } from './portraits';
 import { formatMoney, formatNum, clamp } from '../util/math';
@@ -1261,7 +1261,21 @@ export function openSettings(ui: GameUI) {
         };
         b.append(h('div', { cls: 'sec' }, slider('Master volume', 'master'), slider('Music', 'music'), slider('Sound effects', 'sfx'), slider('Ambience', 'ambience'), h('div', { cls: 'kv' }, h('span', { cls: 'k', text: 'Background music' }), toggle(ui.musicOn, (v) => { ui.musicOn = v; try { localStorage.setItem('themesim.music', v ? '1' : '0'); } catch { /* ignore */ } })), h('div', { cls: 'kv' }, h('span', { cls: 'k', text: 'Mute everything' }), toggle(s.muted, (v) => { s.muted = v; au.applySettings(); }))));
       } else {
-        b.append(h('div', { cls: 'sec' }, h('div', { cls: 'kv' }, h('span', { cls: 'k', text: 'Scroll at screen edges' }), toggle(ui.session.cam.edgeScroll, (v) => (ui.session.cam.edgeScroll = v)))), h('div', { cls: 'row' }, btn('Controls & help', () => openHelp(ui), 'ghost small', 'info')));
+        const sizes = [0.8, 0.85, 0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3];
+        const step = (d: number) => {
+          const i = sizes.findIndex((z) => Math.abs(z - uiZoom) < 0.001);
+          setUiZoom(sizes[Math.max(0, Math.min(sizes.length - 1, (i < 0 ? 4 : i) + d))]);
+          ui.wm.wins.get('settings')?.rerender();
+        };
+        b.append(
+          h('div', { cls: 'sec' },
+            h('h4', {}, ic('eye', 16), 'Interface'),
+            h('div', { cls: 'row spread' }, h('span', { style: 'font-weight:600;color:var(--c-ink-2)', text: 'Interface size' }), stepper(() => `${Math.round(uiZoom * 100)}%`, () => step(-1), () => step(1))),
+            h('div', { style: 'font-size:13px;color:var(--c-ink-3);margin-top:3px', text: 'Scales every panel, button and label. Ctrl + and Ctrl − also work.' }),
+          ),
+          h('div', { cls: 'sec' }, h('div', { cls: 'kv' }, h('span', { cls: 'k', text: 'Scroll at screen edges' }), toggle(ui.session.cam.edgeScroll, (v) => (ui.session.cam.edgeScroll = v)))),
+          h('div', { cls: 'row' }, btn('Controls & help', () => openHelp(ui), 'ghost small', 'info')),
+        );
       }
     },
   });
@@ -1284,6 +1298,8 @@ export function openHelp(ui: GameUI) {
         ['R', 'Rotate the object you are placing'],
         ['Esc', 'Cancel tool / close window / exit ride camera'],
         ['Space', 'Pause'],
+        ['K', 'Photo mode'],
+        ['N / O', 'Show the map / cycle map overlays'],
         ['1 – 4', 'Game speed'],
         ['P / T / B', 'Paths / Terrain / Demolish'],
         ['F / M / H', 'Finances / Quests / Help'],

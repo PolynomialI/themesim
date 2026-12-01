@@ -121,6 +121,33 @@ export async function exportSave(data: any, filename: string): Promise<'saved' |
   return 'saved';
 }
 
+/**
+ * Offer any generated file (a screenshot, say) to the viewer: through the artifact viewer's
+ * `downloads` capability when present, otherwise a normal browser download.
+ */
+export async function offerFile(filename: string, data: Blob | string): Promise<'saved' | 'declined' | 'unavailable'> {
+  const claude = (window as any).claude;
+  if (claude?.use) {
+    const dl = await claude.use('downloads').catch(() => null);
+    if (!dl) return 'unavailable';
+    try {
+      await dl.save({ filename, data });
+      return 'saved';
+    } catch (e: any) {
+      return e?.code === 'declined' ? 'declined' : 'unavailable';
+    }
+  }
+  const blob = typeof data === 'string' ? new Blob([data]) : data;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  return 'saved';
+}
+
 export async function importSave(file: File): Promise<any> {
   const text = await gunzip(file);
   const data = JSON.parse(text);

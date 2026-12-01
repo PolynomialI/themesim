@@ -10,7 +10,7 @@ import { ParkView } from '../render/parkview';
 import { Session } from './session';
 import { buildSamplePark } from '../devscene';
 import { TILE } from '../sim/world';
-import { h, btn, ic, toggle } from '../ui/dom';
+import { h, btn, ic, toggle, loadUiZoom } from '../ui/dom';
 import { icon } from '../ui/icons';
 import { SCENARIOS } from '../data/scenarios';
 import { listSaves, loadGame, importSave } from './saves';
@@ -40,6 +40,7 @@ export class App {
   }
 
   async boot() {
+    loadUiZoom();
     const load = h('div', { cls: 'loading' });
     const barI = h('i');
     const lbl = h('div', { cls: 'loadlbl', text: 'Warming up...' });

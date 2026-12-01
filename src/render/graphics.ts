@@ -10,6 +10,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js';
 import { SkySystem } from './sky';
 import { QualitySettings } from './quality';
 import { setMaxAnisotropy } from './texgen';
@@ -20,15 +21,27 @@ const GradeShader = {
     uVignette: { value: 0.28 },
     uSat: { value: 1.08 },
     uFlash: { value: 0 },
+    uTint: { value: new THREE.Vector3(1, 1, 1) },
+    uContrast: { value: 1 },
+    uMono: { value: 0 },
+    uGrain: { value: 0 },
+    uTime: { value: 0 },
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse; uniform float uVignette; uniform float uSat; uniform float uFlash;
+    uniform vec3 uTint; uniform float uContrast; uniform float uMono; uniform float uGrain; uniform float uTime;
     varying vec2 vUv;
     void main(){
       vec4 c = texture2D(tDiffuse, vUv);
       float l = dot(c.rgb, vec3(0.2126,0.7152,0.0722));
       c.rgb = mix(vec3(l), c.rgb, uSat);
+      c.rgb *= uTint;
+      c.rgb = (c.rgb - 0.5) * uContrast + 0.5;
+      float lm = dot(c.rgb, vec3(0.2126,0.7152,0.0722));
+      c.rgb = mix(c.rgb, vec3(lm) * vec3(1.03, 1.0, 0.95), uMono);
+      float n = fract(sin(dot(vUv * 1731.0 + uTime, vec2(12.9898, 78.233))) * 43758.5453);
+      c.rgb += (n - 0.5) * uGrain;
       vec2 d = vUv - 0.5;
       c.rgb *= 1.0 - dot(d,d) * uVignette * 1.6;
       c.rgb += uFlash * vec3(0.85,0.9,1.0);
@@ -51,6 +64,10 @@ export class Graphics {
   private aoPass: GTAOPass | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private gradePass!: ShaderPass;
+  private bokehPass: BokehPass | null = null;
+  /** photo mode: depth of field focused at `focus` metres, `blur` 0..1 */
+  photo = { dof: false, focus: 60, blur: 0.5 };
+  private grade: Parameters<Graphics['setGrade']>[0] = {};
   private envTimer = 0;
   q: QualitySettings;
   focus = new THREE.Vector3();
@@ -126,6 +143,10 @@ export class Graphics {
       this.composer.addPass(ao);
       this.aoPass = ao;
     }
+    // depth of field, only switched on in photo mode
+    this.bokehPass = new BokehPass(this.scene, this.camera, { focus: 60, aperture: 0.0002, maxblur: 0.01 });
+    this.bokehPass.enabled = false;
+    this.composer.addPass(this.bokehPass);
     if (this.q.bloom) {
       const b = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.36, 0.5, 0.95);
       this.composer.addPass(b);
@@ -134,6 +155,7 @@ export class Graphics {
     this.composer.addPass(new OutputPass());
     this.gradePass = new ShaderPass(GradeShader);
     this.composer.addPass(this.gradePass);
+    this.setGrade(this.grade);
     if (this.q.aa === 'smaa') this.composer.addPass(new SMAAPass());
     else if (this.q.aa === 'fxaa') this.composer.addPass(new FXAAPass());
   }
@@ -281,6 +303,18 @@ export class Graphics {
   }
   private _sunDir = new THREE.Vector3();
 
+  /** colour grade: saturation, tint, contrast, black and white, grain, vignette */
+  setGrade(g: { sat?: number; tint?: [number, number, number]; contrast?: number; mono?: number; grain?: number; vignette?: number }) {
+    this.grade = g;
+    const u = this.gradePass.uniforms;
+    u.uSat.value = g.sat ?? 1.08;
+    u.uTint.value.set(...(g.tint ?? [1, 1, 1]));
+    u.uContrast.value = g.contrast ?? 1;
+    u.uMono.value = g.mono ?? 0;
+    u.uGrain.value = g.grain ?? 0;
+    u.uVignette.value = g.vignette ?? 0.28;
+  }
+
   render(dt: number) {
     for (const f of this.onBeforeRender) f(dt);
     this.throttleShadows();
@@ -292,6 +326,17 @@ export class Graphics {
     }
     this.lightning = Math.max(0, this.lightning - dt * 4);
     this.gradePass.uniforms.uFlash.value = this.lightning * 0.6;
+    this.gradePass.uniforms.uTime.value = (this.gradePass.uniforms.uTime.value + 0.618) % 100;
+    if (this.bokehPass) {
+      const ph = this.photo;
+      this.bokehPass.enabled = ph.dof;
+      if (ph.dof) {
+        const u = (this.bokehPass as any).uniforms;
+        u.focus.value = ph.focus;
+        u.aperture.value = 0.00003 + ph.blur * ph.blur * 0.0006;
+        u.maxblur.value = 0.003 + ph.blur * 0.014;
+      }
+    }
     this.composer.render(dt);
   }
 }

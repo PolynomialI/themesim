@@ -1,6 +1,8 @@
 /**
  * In-game session: owns sim + view + camera + tools + UI, runs the loop and routes input.
  */
+import { uiZoom, setUiZoom } from '../ui/dom';
+import { PhotoMode } from '../ui/photomode';
 import * as THREE from 'three';
 import { GameSim } from '../sim/game';
 import { ParkView } from '../render/parkview';
@@ -30,6 +32,9 @@ export class Session {
   paused = false;
   private acc = 0;
   private down = false;
+  /** photo mode */
+  photo: PhotoMode;
+  private photoDrag: { x: number; y: number } | null = null;
   /** time (ms) of the player's last canvas/keyboard input */
   private lastInput = 0;
   private ray = new THREE.Raycaster();
@@ -59,6 +64,7 @@ export class Session {
     this.cam.snap();
     this.defaultTool = this.tool = new InspectTool(this);
     this.ui = new GameUI(this, uiRoot);
+    this.photo = new PhotoMode(this, uiRoot);
     this.lastMonth = sim.park.clock.monthIndex;
     this.bindInput();
     sim.park.events.on('sound', (s) => this.audio.play(s.id, s.vol ?? 1));
@@ -305,6 +311,12 @@ export class Session {
         }
       }
       if (e.button !== 0) return;
+      if (this.photo.active) {
+        // photo mode: left-drag orbits the camera instead of using a tool
+        this.photoDrag = { x: e.clientX, y: e.clientY };
+        c.setPointerCapture(e.pointerId);
+        return;
+      }
       this.down = true;
       c.setPointerCapture(e.pointerId);
       const h = this.pick(e.clientX, e.clientY);
@@ -330,6 +342,12 @@ export class Session {
           return;
         }
       }
+      if (this.photoDrag) {
+        this.cam.yaw -= (e.clientX - this.photoDrag.x) * 0.006;
+        this.cam.pitch = Math.max(0.12, Math.min(1.45, this.cam.pitch + (e.clientY - this.photoDrag.y) * 0.004));
+        this.photoDrag = { x: e.clientX, y: e.clientY };
+        return;
+      }
       const h = this.pick(e.clientX, e.clientY);
       this.lastHit = h;
       if (this.down) mark();
@@ -346,6 +364,10 @@ export class Session {
           if (!tp.moved) this.tool.down(this.pick(e.clientX, e.clientY), e);
           return;
         }
+      }
+      if (this.photoDrag) {
+        this.photoDrag = null;
+        return;
       }
       if (e.button !== 0 || !this.down) return;
       this.down = false;
@@ -392,7 +414,21 @@ export class Session {
       e.preventDefault();
       return;
     }
+    if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+' || e.key === '-')) {
+      // interface size, instead of the browser zooming the whole page
+      setUiZoom(uiZoom + (e.key === '-' ? -0.05 : 0.05));
+      this.ui.wm.wins.get('settings')?.rerender();
+      e.preventDefault();
+      return;
+    }
+    if (this.photo.active && e.code === 'Escape') {
+      this.photo.exit();
+      return;
+    }
     switch (e.code) {
+      case 'KeyK':
+        this.photo.toggle();
+        break;
       case 'Escape':
         if (this.cam.follow) this.exitFollow();
         else if (this.tool !== this.defaultTool) this.setTool(null);
@@ -463,6 +499,7 @@ export class Session {
   // ------------------------------------------------------------------ loop
   update(dt: number) {
     const sim = this.sim;
+    this.photo.update();
     if (!this.paused && !this.ui.modalOpen()) {
       this.acc += dt * this.speed;
       let steps = 0;

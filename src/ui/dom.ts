@@ -4,6 +4,34 @@
 import { icon } from './icons';
 
 type Child = Node | string | number | null | undefined | false;
+
+// ------------------------------------------------------------------ interface size
+
+const ZOOM_KEY = 'themesim.uiZoom';
+/** interface scale (CSS zoom on #ui); screen coordinates divide by it to land in UI space */
+export let uiZoom = 1;
+export function setUiZoom(z: number) {
+  uiZoom = Math.max(0.7, Math.min(1.4, Math.round(z * 100) / 100));
+  const el = document.getElementById('ui');
+  if (el) {
+    (el.style as any).zoom = uiZoom === 1 ? '' : String(uiZoom);
+    el.style.setProperty('--uiz', String(uiZoom));
+  }
+  try {
+    localStorage.setItem(ZOOM_KEY, String(uiZoom));
+  } catch {
+    /* ignore */
+  }
+}
+export function loadUiZoom() {
+  let z = 1;
+  try {
+    z = Number(localStorage.getItem(ZOOM_KEY)) || 1;
+  } catch {
+    /* ignore */
+  }
+  setUiZoom(z);
+}
 type Props = Record<string, any> & { cls?: string; style?: string | Partial<CSSStyleDeclaration>; html?: string; text?: string };
 
 /** Create an element. `html` is for trusted static markup (icons); `text` sets textContent. */
@@ -126,7 +154,7 @@ export class WindowManager {
     const el = h('div', { cls: 'win' });
     if (o.color) el.style.setProperty('--hb', o.color);
     el.style.width = (o.width ?? 380) + 'px';
-    const W = window.innerWidth;
+    const W = window.innerWidth / uiZoom;
     const x = o.x ?? Math.max(10, W - (o.width ?? 380) - 20 - this.rightInset - (this.cascade % 5) * 26);
     const y = o.y ?? 84 + (this.cascade % 5) * 26;
     this.cascade++;
@@ -169,14 +197,14 @@ export class WindowManager {
     let drag: { x: number; y: number; ox: number; oy: number } | null = null;
     head.addEventListener('pointerdown', (e) => {
       if ((e.target as HTMLElement).closest('.wx')) return;
-      drag = { x: e.clientX, y: e.clientY, ox: el.offsetLeft, oy: el.offsetTop };
+      drag = { x: e.clientX / uiZoom, y: e.clientY / uiZoom, ox: el.offsetLeft, oy: el.offsetTop };
       head.setPointerCapture(e.pointerId);
       this.focus(win);
     });
     head.addEventListener('pointermove', (e) => {
       if (!drag) return;
-      el.style.left = Math.max(-200, Math.min(window.innerWidth - 80, drag.ox + e.clientX - drag.x)) + 'px';
-      el.style.top = Math.max(0, Math.min(window.innerHeight - 50, drag.oy + e.clientY - drag.y)) + 'px';
+      el.style.left = Math.max(-200, Math.min(window.innerWidth / uiZoom - 80, drag.ox + e.clientX / uiZoom - drag.x)) + 'px';
+      el.style.top = Math.max(0, Math.min(window.innerHeight / uiZoom - 50, drag.oy + e.clientY / uiZoom - drag.y)) + 'px';
     });
     head.addEventListener('pointerup', () => (drag = null));
     el.addEventListener('pointerdown', () => this.focus(win));
@@ -275,8 +303,8 @@ export function installTooltips(root: HTMLElement) {
       tip.style.display = 'none';
       return;
     }
-    const x = Math.min(window.innerWidth - tip.offsetWidth - 8, e.clientX + 14);
-    const y = Math.max(8, e.clientY - tip.offsetHeight - 12);
+    const x = Math.min(window.innerWidth / uiZoom - tip.offsetWidth - 8, e.clientX / uiZoom + 14);
+    const y = Math.max(8, e.clientY / uiZoom - tip.offsetHeight - 12);
     tip.style.left = x + 'px';
     tip.style.top = y + 'px';
   });
