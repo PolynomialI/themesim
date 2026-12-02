@@ -112,7 +112,7 @@ export class ParkView {
     this.water.setLevel(w.waterLevel);
     this.terrain.U.uWater.value = w.waterLevel;
     gfx.water = this.water;
-    this.grass = new GrassSystem(w, this.terrain.heightTex);
+    this.grass = new GrassSystem(w, this.terrain.heightTex, this.terrain.U);
     this.paths = new PathView(w);
     this.paths.extraConnect = (x, z, d) => this.portalConnect(x, z, d);
     this.paths.buildAll();
@@ -536,8 +536,7 @@ export class ParkView {
       if (p.trackTiles.has(i)) return false;
       return true;
     }, w.pathVersion * 7 + w.terrainVersion, p.entities.size);
-    const sunCol = sky.sunColor.clone().multiplyScalar(gfx.sun.intensity * 0.32);
-    this.grass.update(gfx.focus, this.time, wt.wind, sunCol, sky.sunDir.y > 0 ? sky.sunDir : sky.moonDir, gfx.horizon.clone().multiplyScalar(0.75), U.uSeason.value);
+    this.grass.update(gfx.camera, this.time, wt.wind);
     this.trees.update(dt, gfx.camera, this.time);
     CoasterView.tick(dt);
     (this.trees as any).windUniforms;

@@ -12,7 +12,7 @@ import { TILE } from '../sim/world';
 import { Tool, Hit, InspectTool } from './tools';
 import { GameUI } from '../ui/gameui';
 import { audio, AudioEngine } from '../audio/audio';
-import { saveGame } from './saves';
+import { saveGame, saveCloseSnapshot, clearCloseSnapshot } from './saves';
 import { CAR_SPACING, frameAt } from '../sim/coaster';
 import { clamp } from '../util/math';
 
@@ -40,6 +40,15 @@ export class Session {
   private ray = new THREE.Raycaster();
   private ndc = new THREE.Vector2();
   private lastMonth = -1;
+  /** real seconds since the last autosave */
+  private saveT = 0;
+  private saving = false;
+  /** savedAt of the last close-time snapshot */
+  private snapAt = 0;
+  private onHidden = () => {
+    if (document.visibilityState === 'hidden') this.closeSave();
+  };
+  private onPageHide = () => this.closeSave();
   slot = 'autosave';
   private touch = new Map<number, { x: number; y: number }>();
   private touchPan: { x: number; y: number; moved: boolean; e: PointerEvent } | null = null;
@@ -67,6 +76,10 @@ export class Session {
     this.photo = new PhotoMode(this, uiRoot);
     this.lastMonth = sim.park.clock.monthIndex;
     this.bindInput();
+    // keep the park saved: now, every 30 seconds, monthly, and whenever the page is hidden or closed
+    document.addEventListener('visibilitychange', this.onHidden);
+    window.addEventListener('pagehide', this.onPageHide);
+    void this.autosave();
     sim.park.events.on('sound', (s) => this.audio.play(s.id, s.vol ?? 1));
     // test helper: world tile -> screen position
     (window as any).__tileToScreen = (tx: number, tz: number) => {
@@ -548,23 +561,47 @@ export class Session {
       organ = Math.max(organ, 1 - d / 90);
     }
     this.audio.organ(dt, organ);
-    // autosave monthly
+    // autosave monthly and every 30 seconds
     const m = sim.park.clock.monthIndex;
-    if (m !== this.lastMonth) {
+    this.saveT += dt;
+    if (m !== this.lastMonth || this.saveT >= 30) {
       this.lastMonth = m;
-      this.autosave();
+      this.saveT = 0;
+      void this.autosave();
     }
   }
 
-  async autosave() {
+  /**
+   * Save the park to the autosave slot (the one the game resumes from). The snapshot is taken
+   * synchronously, so it is safe to call right before disposing. `quick` skips compression and
+   * runs even if a save is in flight: used when the page is being hidden or closed.
+   */
+  async autosave(quick = false, data?: any) {
+    if (this.disposed || (this.saving && !quick)) return;
+    this.saving = true;
     try {
-      await saveGame('autosave', this.sim.serialize());
+      const d = data ?? this.sim.serialize();
+      await saveGame('autosave', d, !quick);
+      // the stored autosave is now at least as new as the close-time snapshot: drop the snapshot
+      if (d.meta.savedAt >= this.snapAt) clearCloseSnapshot();
     } catch (e) {
       console.warn('autosave failed', e);
+    } finally {
+      this.saving = false;
     }
+  }
+
+  /** the page is being hidden or closed: snapshot synchronously, then store it as usual */
+  private closeSave() {
+    if (this.disposed) return;
+    const data = this.sim.serialize() as any;
+    if (saveCloseSnapshot(data)) this.snapAt = data.meta.savedAt;
+    void this.autosave(true, data);
   }
 
   dispose() {
+    document.removeEventListener('visibilitychange', this.onHidden);
+    window.removeEventListener('pagehide', this.onPageHide);
     this.disposed = true;
     this.tool.deactivate();
     this.view.dispose();

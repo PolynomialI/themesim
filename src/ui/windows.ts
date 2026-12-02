@@ -1381,7 +1381,7 @@ export function openGameMenu(ui: GameUI) {
         const r = await exportSave(sim.serialize(), sim.park.name);
         if (r === 'unavailable') ui.toasts.show('Saving files isn\'t available in this view. Your saves are still kept in this browser.', 'bad');
       }, 'ghost small', 'save'), btn('Import save file', () => file.click(), 'ghost small', 'folder'), file)));
-      b.append(h('div', { cls: 'row' }, btn('Help', () => openHelp(ui), 'ghost small', 'info'), btn('Quit to main menu', () => ui.confirm('Quit to the main menu?', 'Unsaved progress since the last autosave will be lost.', () => ui.session.onExit?.()), 'red small', 'home')));
+      b.append(h('div', { cls: 'row' }, btn('Help', () => openHelp(ui), 'ghost small', 'info'), btn('Quit to main menu', () => ui.confirm('Quit to the main menu?', 'Your park is saved, and Continue on the main menu picks it up again.', () => ui.session.onExit?.()), 'red small', 'home')));
     },
   });
 }

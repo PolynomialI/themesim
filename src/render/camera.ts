@@ -183,7 +183,12 @@ export class CameraController {
       this.cam.fov = 42;
       this.cam.updateProjectionMatrix();
     }
-    this.target.y = lerp(this.target.y, this.follow ? this.target.y : this.groundAt(this.target.x, this.target.z), 1 - Math.exp(-dt * 6));
+    // never let a bad number stick: one NaN here would leave the view black for good
+    if (!isFinite(this.target.x + this.target.y + this.target.z)) this.target.set(isFinite(this.target.x) ? this.target.x : 256, 0, isFinite(this.target.z) ? this.target.z : 256);
+    if (!isFinite(this.sTarget.x + this.sTarget.y + this.sTarget.z)) this.sTarget.copy(this.target);
+    if (!isFinite(this.sYaw + this.sPitch + this.sDist)) this.snap();
+    const gy = this.follow ? this.target.y : this.groundAt(this.target.x, this.target.z);
+    if (isFinite(gy)) this.target.y = lerp(this.target.y, gy, 1 - Math.exp(-dt * 6));
     const a = 1 - Math.exp(-dt * 10);
     this.sTarget.lerp(this.target, this.follow ? 1 - Math.exp(-dt * 8) : a);
     this.sYaw = lerp(this.sYaw, this.yaw, a);
@@ -193,7 +198,7 @@ export class CameraController {
     const off = tmp.set(Math.sin(this.sYaw) * cp, Math.sin(this.sPitch), Math.cos(this.sYaw) * cp).multiplyScalar(this.sDist);
     this.cam.position.copy(this.sTarget).add(off);
     const gh = this.groundAt(this.cam.position.x, this.cam.position.z) + 2.5;
-    if (this.cam.position.y < gh) this.cam.position.y = gh;
+    if (isFinite(gh) && this.cam.position.y < gh) this.cam.position.y = gh;
     this.cam.lookAt(this.sTarget);
   }
 

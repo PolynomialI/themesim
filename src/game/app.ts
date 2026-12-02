@@ -13,7 +13,7 @@ import { TILE } from '../sim/world';
 import { h, btn, ic, toggle, loadUiZoom } from '../ui/dom';
 import { icon } from '../ui/icons';
 import { SCENARIOS } from '../data/scenarios';
-import { listSaves, loadGame, importSave } from './saves';
+import { listSaves, loadGame, importSave, loadLatestAutosave } from './saves';
 import { audio } from '../audio/audio';
 import { formatNum } from '../util/math';
 import { MapStyle } from '../sim/mapgen';
@@ -70,7 +70,17 @@ export class App {
       load.remove();
       this.startGame({ mode: (params.get('autostart') as any) || 'story', style: (params.get('style') as MapStyle) || undefined, seed: Number(params.get('seed') || 0) || undefined, scenarioId: params.get('scenario') || undefined, allUnlocked: params.has('unlocked'), unlimitedMoney: params.has('unlimited') });
     } else {
-      this.showMenu();
+      // reopening the game drops the player back into the park they were playing
+      let resumed = false;
+      if (wantsResume()) {
+        try {
+          this.loadFromData(await loadLatestAutosave());
+          resumed = !!this.session;
+        } catch (e) {
+          console.warn('could not resume', e);
+        }
+      }
+      if (!resumed) this.showMenu();
       load.style.transition = 'opacity .5s';
       load.style.opacity = '0';
       setTimeout(() => load.remove(), 500);
@@ -281,7 +291,11 @@ export class App {
     const ui = h('div', { cls: 'session-ui' });
     this.ui.append(ui);
     const s = new Session(this.gfx, sim, this.canvas, ui);
+    setResume(true);
     s.onExit = () => {
+      // quitting saves too; the menu's Continue button picks the park up again
+      void s.autosave(true);
+      setResume(false);
       s.dispose();
       ui.remove();
       this.session = null;
@@ -306,6 +320,24 @@ export class App {
       console.error(e);
       this.notice('This save could not be loaded', (e as Error).message);
     }
+  }
+}
+
+/** whether a park was open when the game was last closed (cleared by quitting to the menu) */
+const RESUME_KEY = 'themesim.resume';
+function wantsResume(): boolean {
+  try {
+    return localStorage.getItem(RESUME_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+function setResume(on: boolean) {
+  try {
+    if (on) localStorage.setItem(RESUME_KEY, '1');
+    else localStorage.removeItem(RESUME_KEY);
+  } catch {
+    /* storage blocked: the menu's Continue button still works */
   }
 }
 

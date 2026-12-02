@@ -44,7 +44,9 @@ procedural, and there are no external art or audio files.
 - [x] Animated water shader with waves, reflections, shoreline foam and depth
       tint.
 - [x] Textured terrain: grass, dirt, sand and rock blend automatically by slope
-      and height. Animated grass blades sway in the wind.
+      and height. Animated grass blades sway in the wind on all grassy ground in
+      view: world-fixed rings around the camera thin out with distance, and each
+      blade takes the ground's own colour, light and shadow, so there is no edge.
 - [x] Detailed trees with real branches and leaf clusters (several species).
       Leaves move in the wind and change color with the seasons.
 - [x] Countryside outside the park boundary so the world doesn't end at a
@@ -278,7 +280,9 @@ procedural, and there are no external art or audio files.
 - [x] Short tutorial hints for first-time players.
 
 ### Persistence
-- [x] Several save slots in IndexedDB, plus autosave.
+- [x] Several save slots in IndexedDB, plus autosave (on start, every 30
+      seconds, monthly, on quit, and when the page is hidden or closed).
+- [x] Reopening the game goes straight back into the park that was open.
 - [x] Export and import a save as a file.
 
 ### Audio (synthesized)

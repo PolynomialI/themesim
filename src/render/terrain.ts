@@ -366,9 +366,16 @@ export class TerrainView {
     const noise = new Noise2D(seed + 17);
     const total = S + ext * 2;
     const edgeH = (cx: number, cz: number) => {
+      // bilinear: callers pass fractional corner coordinates (camera, decor trees)
       const x = clamp(cx, 0, S);
       const z = clamp(cz, 0, S);
-      return w.ch(x, z);
+      const x0 = Math.min(Math.floor(x), S - 1);
+      const z0 = Math.min(Math.floor(z), S - 1);
+      const fx = x - x0;
+      const fz = z - z0;
+      const a = lerp(w.ch(x0, z0), w.ch(x0 + 1, z0), fx);
+      const b = lerp(w.ch(x0, z0 + 1), w.ch(x0 + 1, z0 + 1), fx);
+      return lerp(a, b, fz);
     };
     const hAt = (cx: number, cz: number) => {
       // cx, cz in corner coordinates relative to map (can be negative)

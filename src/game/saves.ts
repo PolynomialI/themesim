@@ -15,13 +15,22 @@ export interface SaveMeta {
 const DB = 'themesim';
 const STORE = 'saves';
 
+let dbP: Promise<IDBDatabase> | null = null;
+/** one shared connection, so a save started as the page closes doesn't wait to reopen it */
 function openDb(): Promise<IDBDatabase> {
-  return new Promise((res, rej) => {
+  dbP ??= new Promise<IDBDatabase>((res, rej) => {
     const r = indexedDB.open(DB, 1);
     r.onupgradeneeded = () => r.result.createObjectStore(STORE);
-    r.onsuccess = () => res(r.result);
+    r.onsuccess = () => {
+      r.result.onclose = () => (dbP = null);
+      res(r.result);
+    };
     r.onerror = () => rej(r.error);
+  }).catch((e) => {
+    dbP = null;
+    throw e;
   });
+  return dbP;
 }
 
 async function gzip(text: string): Promise<Blob> {
@@ -39,16 +48,63 @@ async function gunzip(blob: Blob): Promise<string> {
   return await blob.text();
 }
 
-export async function saveGame(slot: string, data: any): Promise<void> {
+/** @param compress false skips gzip, for the quick save made as the page is closing */
+export async function saveGame(slot: string, data: any, compress = true): Promise<void> {
+  const json = JSON.stringify(data);
   const db = await openDb();
-  const blob = await gzip(JSON.stringify(data));
+  const blob = compress ? await gzip(json) : new Blob([json]);
   const meta: SaveMeta = { slot, ...data.meta };
   await new Promise<void>((res, rej) => {
     const tx = db.transaction(STORE, 'readwrite');
     tx.objectStore(STORE).put({ meta, blob }, slot);
+    tx.commit?.();
     tx.oncomplete = () => res();
     tx.onerror = () => rej(tx.error);
   });
+}
+
+const CLOSE_KEY = 'themesim.closeSave';
+
+/**
+ * Snapshot written synchronously as the page is hidden or closed. A database write started at
+ * that moment can be cut off when the tab closes; this one can't. Too big or blocked: skipped,
+ * and the regular autosave (at most 30 seconds old) is used instead.
+ */
+export function saveCloseSnapshot(data: any): boolean {
+  try {
+    localStorage.setItem(CLOSE_KEY, JSON.stringify(data));
+    return true;
+  } catch {
+    clearCloseSnapshot();
+    return false;
+  }
+}
+
+export function clearCloseSnapshot() {
+  try {
+    localStorage.removeItem(CLOSE_KEY);
+  } catch {
+    /* storage blocked */
+  }
+}
+
+/** the park to resume: the close-time snapshot when it is newer than the stored autosave */
+export async function loadLatestAutosave(): Promise<any> {
+  let snap: any = null;
+  try {
+    const t = localStorage.getItem(CLOSE_KEY);
+    if (t) snap = JSON.parse(t);
+  } catch {
+    snap = null;
+  }
+  let saved: any = null;
+  try {
+    saved = await loadGame('autosave');
+  } catch (e) {
+    if (!snap) throw e;
+  }
+  if (snap && (!saved || (snap.meta?.savedAt ?? 0) > (saved.meta?.savedAt ?? 0))) return snap;
+  return saved;
 }
 
 export async function loadGame(slot: string): Promise<any> {
